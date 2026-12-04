@@ -2,6 +2,7 @@ import express, { Application, NextFunction, Request, Response } from "express";
 import cors from "cors";
 import dotenv from "dotenv";
 import videoRoutes from "./routes/video.routes";
+import { securityHeaders } from "./middleware/securityHeaders";
 import path from "path";
 import fs from "fs";
 
@@ -13,11 +14,27 @@ const isProd = process.env.NODE_ENV === "production";
 
 app.disable("x-powered-by");
 
+// Trust reverse proxy headers when deployed behind Cloudflare, Render, Railway, or Nginx
+const trustProxyRaw = process.env.TRUST_PROXY;
+if (trustProxyRaw) {
+  if (trustProxyRaw === "true") {
+    app.set("trust proxy", true);
+  } else {
+    const hops = Number(trustProxyRaw);
+    if (!Number.isNaN(hops) && hops >= 0) {
+      app.set("trust proxy", hops);
+    }
+  }
+}
+
 // Create downloads directory if it doesn't exist
 const downloadsDir = path.join(process.cwd(), "downloads");
 if (!fs.existsSync(downloadsDir)) {
   fs.mkdirSync(downloadsDir, { recursive: true });
 }
+
+// Security headers
+app.use(securityHeaders);
 
 // Configure CORS (comma-separated CORS_ORIGIN in production, permissive by default)
 const allowedOrigins = process.env.CORS_ORIGIN
@@ -27,7 +44,14 @@ const allowedOrigins = process.env.CORS_ORIGIN
 app.use(
   cors({
     origin: allowedOrigins,
-    exposedHeaders: ["Content-Disposition", "Content-Length"],
+    exposedHeaders: [
+      "Content-Disposition",
+      "Content-Length",
+      "RateLimit-Limit",
+      "RateLimit-Remaining",
+      "RateLimit-Reset",
+      "Retry-After",
+    ],
   }),
 );
 app.use(express.json({ limit: "64kb" }));
@@ -50,6 +74,8 @@ app.get("/", (_req: Request, res: Response) => {
       health: "GET /health",
       getInfo: "GET /api/video/info?url=<youtube_url>",
       download: "GET|POST /api/video/download",
+      subtitles: "GET /api/video/subtitles?url=<youtube_url>&lang=en&format=srt",
+      thumbnail: "GET /api/video/thumbnail?url=<youtube_url>",
     },
   });
 });
