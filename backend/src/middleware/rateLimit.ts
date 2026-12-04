@@ -67,3 +67,53 @@ export function createIpRateLimiter(options: RateLimitOptions) {
     next();
   };
 }
+
+interface ConcurrencyGuardOptions {
+  maxPerIp?: number;
+  maxGlobal?: number;
+}
+
+export function createDownloadConcurrencyGuard(
+  options: ConcurrencyGuardOptions = {},
+) {
+  const maxPerIp = options.maxPerIp ?? 2;
+  const maxGlobal = options.maxGlobal ?? 6;
+  const activePerIp = new Map<string, number>();
+  let activeGlobal = 0;
+
+  return (req: Request, res: Response, next: NextFunction): void => {
+    const ip = getClientIp(req);
+    const ipCount = activePerIp.get(ip) ?? 0;
+
+    if (ipCount >= maxPerIp || activeGlobal >= maxGlobal) {
+      res.setHeader("Retry-After", "10");
+      res.status(429).json({
+        error:
+          "Too many active downloads from this IP or server capacity reached. Please wait a moment and try again.",
+        retryAfterSeconds: 10,
+      });
+      return;
+    }
+
+    activePerIp.set(ip, ipCount + 1);
+    activeGlobal += 1;
+
+    let released = false;
+    const release = () => {
+      if (released) return;
+      released = true;
+      const current = activePerIp.get(ip) ?? 0;
+      if (current <= 1) {
+        activePerIp.delete(ip);
+      } else {
+        activePerIp.set(ip, current - 1);
+      }
+      activeGlobal = Math.max(0, activeGlobal - 1);
+    };
+
+    res.on("finish", release);
+    res.on("close", release);
+
+    next();
+  };
+}
