@@ -201,7 +201,7 @@ export default function Home() {
     setIsDownloading(true)
     const label = request.format === "audio" ? "audio" : "video"
     setStatusMessage(`Starting ${label} download...`)
-    toast.success("Download started — file will save once ready.", {
+    toast.success("Download started. File will save once ready.", {
       duration: 4000,
     })
 
