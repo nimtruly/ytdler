@@ -1,7 +1,10 @@
 "use client"
 
-import { History, ListVideo, Moon, Sun } from "lucide-react"
+import { useEffect, useRef } from "react"
+import Link from "next/link"
+import { ChevronDown, History, ListVideo, Moon, Sun } from "lucide-react"
 import { useTheme } from "@/components/features/ThemeProvider"
+import { YOUTUBE_TOOLS } from "@/config/tools"
 
 export type WorkspaceMode = "single" | "batch"
 
@@ -15,7 +18,7 @@ interface AppHeaderProps {
 }
 
 const navControl =
-  "press inline-flex h-10 items-center justify-center gap-1.5 rounded-xl px-3 text-[13px] font-medium text-muted-foreground hover:bg-secondary hover:text-foreground"
+  "press inline-flex h-10 items-center justify-center gap-1.5 rounded-xl px-2.5 text-[13px] font-medium text-muted-foreground hover:bg-secondary hover:text-foreground min-[380px]:px-3"
 
 export function AppHeader({
   mode,
@@ -26,16 +29,43 @@ export function AppHeader({
   onResetHome,
 }: AppHeaderProps) {
   const { theme, toggleTheme } = useTheme()
+  const toolsMenuRef = useRef<HTMLDetailsElement | null>(null)
+
+  useEffect(() => {
+    const closeMenu = () => {
+      toolsMenuRef.current?.removeAttribute("open")
+    }
+    const onPointerDown = (e: PointerEvent) => {
+      if (
+        toolsMenuRef.current?.open &&
+        e.target instanceof Node &&
+        !toolsMenuRef.current.contains(e.target)
+      ) {
+        closeMenu()
+      }
+    }
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && toolsMenuRef.current?.open) {
+        closeMenu()
+      }
+    }
+    document.addEventListener("pointerdown", onPointerDown)
+    document.addEventListener("keydown", onKeyDown)
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown)
+      document.removeEventListener("keydown", onKeyDown)
+    }
+  }, [])
 
   return (
     <header className="sticky top-0 z-50 w-full bg-background/95 backdrop-blur-sm">
-      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-2 px-4 sm:px-6">
+      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-1.5 px-3 min-[360px]:gap-2 min-[360px]:px-4 sm:px-6">
         <button
           type="button"
           onClick={onResetHome}
           translate="no"
           aria-label="YTDLER Home"
-          className="group/logo press flex shrink-0 items-center gap-2.5 rounded-xl font-display text-[17px] font-extrabold text-foreground"
+          className="group/logo press flex shrink-0 items-center gap-2 rounded-xl font-display text-[15px] font-extrabold text-foreground min-[360px]:gap-2.5 min-[360px]:text-[17px]"
         >
           <span
             aria-hidden="true"
@@ -58,12 +88,42 @@ export function AppHeader({
           YTDLER
         </button>
 
-        <nav aria-label="Main" className="flex items-center gap-1">
+        <nav aria-label="Main" className="flex items-center gap-0.5 sm:gap-1">
+          <details ref={toolsMenuRef} className="group relative">
+            <summary
+              className={`${navControl} cursor-pointer list-none select-none`}
+            >
+              <span>Tools</span>
+              <ChevronDown
+                className="h-3.5 w-3.5 transition-transform duration-200 group-open:rotate-180"
+                aria-hidden="true"
+              />
+            </summary>
+            <div className="sheet-elevated pop-in absolute right-0 top-full z-50 mt-2 w-64 rounded-[20px] p-2">
+              <ul className="space-y-0.5">
+                {YOUTUBE_TOOLS.map((t) => (
+                  <li key={t.slug}>
+                    <Link
+                      href={`/${t.slug}`}
+                      onClick={() => toolsMenuRef.current?.removeAttribute("open")}
+                      className="press flex items-center justify-between rounded-xl px-3 py-2 text-xs font-medium text-foreground hover:bg-secondary"
+                    >
+                      <span>{t.name}</span>
+                      <span className="font-mono text-[10px] text-muted-foreground">
+                        {t.tag}
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </details>
+
           <button
             type="button"
             onClick={() => onModeChange("single")}
             aria-pressed={mode === "single"}
-            className={`${navControl} ${
+            className={`${navControl} hidden sm:inline-flex ${
               mode === "single" ? "bg-secondary text-foreground" : ""
             }`}
           >
@@ -79,7 +139,7 @@ export function AppHeader({
             }`}
           >
             <ListVideo className="h-4 w-4" aria-hidden="true" />
-            <span>Batch</span>
+            <span className="hidden min-[440px]:inline">Batch</span>
           </button>
 
           <button
@@ -93,7 +153,7 @@ export function AppHeader({
             }`}
           >
             <History className="h-4 w-4" aria-hidden="true" />
-            <span className="hidden sm:inline">History</span>
+            <span className="hidden md:inline">History</span>
             {historyCount > 0 && (
               <span className="rounded-md bg-background/60 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-foreground">
                 {historyCount}
@@ -107,7 +167,7 @@ export function AppHeader({
             aria-label={
               theme === "dark" ? "Switch to light mode" : "Switch to dark mode"
             }
-            className={`${navControl} w-10 px-0`}
+            className={`${navControl} w-9 px-0 min-[360px]:w-10`}
           >
             {theme === "dark" ? (
               <Sun key="sun" className="turn-in h-4 w-4" aria-hidden="true" />
