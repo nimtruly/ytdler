@@ -558,7 +558,24 @@ export function DownloadPanel({
         )}
       </div>
 
-      <div className="mt-6">
+      <div className="mt-6 space-y-3">
+        {isDownloading && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="fade-in space-y-1.5"
+          >
+            <div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
+              <span>Fetching streams &amp; preparing file...</span>
+              <span className="font-mono text-[11px] tabular-nums">
+                Active
+              </span>
+            </div>
+            <div className="h-1 w-full overflow-hidden rounded-full bg-secondary">
+              <div className="progress-sweep h-full w-1/3 rounded-full bg-foreground/80" />
+            </div>
+          </div>
+        )}
         <Button
           type="button"
           size="lg"
