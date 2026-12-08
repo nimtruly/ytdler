@@ -233,6 +233,14 @@
   animation: progress-sweep 1.35s var(--ease-out-expo) infinite;
 }
 
+details.accordion summary::-webkit-details-marker {
+  display: none;
+}
+
+details.accordion[open] > *:not(summary) {
+  animation: fade-in 0.22s ease-out;
+}
+
 @keyframes pop-in {
   from {
     opacity: 0;
