@@ -9,11 +9,13 @@ import {
   HeroSection,
   type PreferredPreset,
 } from "@/components/features/HeroSection"
+import { RateLimitNotice } from "@/components/features/RateLimitNotice"
 import { RecentHistory } from "@/components/features/RecentHistory"
+import { SiteFooter } from "@/components/features/SiteFooter"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useDownloadHistory } from "@/hooks/useDownloadHistory"
-import { VideoService } from "@/services/video.service"
+import { RateLimitError, VideoService } from "@/services/video.service"
 import type { DownloadRequest, HistoryItem, VideoInfo } from "@/types/video.types"
 
 const loadVideoPreview = () =>
@@ -68,6 +70,10 @@ export default function Home() {
   const [step, setStep] = useState<"hero" | "result">("hero")
   const [isHistoryOpen, setIsHistoryOpen] = useState(false)
   const [statusMessage, setStatusMessage] = useState("")
+  const [rateLimit, setRateLimit] = useState<{
+    message: string
+    retryAfter: number
+  } | null>(null)
 
   const [trimEnabled, setTrimEnabled] = useState(false)
   const [clipStartSec, setClipStartSec] = useState(0)
@@ -132,6 +138,7 @@ export default function Home() {
       const trimmedUrl = url.trim()
       prefetchResultChunks()
       setIsLoading(true)
+      setRateLimit(null)
       setStatusMessage("Fetching video metadata...")
       const loadingToast = toast.loading("Fetching video details...")
 
@@ -144,13 +151,21 @@ export default function Home() {
         }
       } catch (error) {
         toast.dismiss(loadingToast)
-        const message =
-          error instanceof Error
-            ? error.message
-            : "Failed to fetch video details. Check the URL and try again."
-        setStatusMessage(message)
-        toast.error(message)
-        console.error(error)
+        if (error instanceof RateLimitError) {
+          setRateLimit({
+            message: error.message,
+            retryAfter: error.retryAfterSeconds,
+          })
+          setStatusMessage(error.message)
+          toast.error(error.message)
+        } else {
+          const message =
+            error instanceof Error
+              ? error.message
+              : "Failed to fetch video details. Check the URL and try again."
+          setStatusMessage(message)
+          toast.error(message)
+        }
       } finally {
         setIsLoading(false)
       }
@@ -222,10 +237,9 @@ export default function Home() {
           container: request.container || request.audioFormat,
         })
       }
-    } catch (error) {
+    } catch {
       toast.error("Failed to start download.")
       setStatusMessage("Failed to start download.")
-      console.error(error)
     } finally {
       setTimeout(() => {
         setIsDownloading(false)
@@ -268,8 +282,6 @@ export default function Home() {
     })
   }
 
-  const currentYear = new Date().getFullYear()
-
   return (
     <div className="flex min-h-dvh flex-col bg-background text-foreground">
       <a href="#main-content" className="skip-link">
@@ -307,6 +319,14 @@ export default function Home() {
         <div role="status" aria-live="polite" className="sr-only">
           {statusMessage}
         </div>
+
+        {rateLimit && (
+          <RateLimitNotice
+            message={rateLimit.message}
+            retryAfterSeconds={rateLimit.retryAfter}
+            onDismiss={() => setRateLimit(null)}
+          />
+        )}
 
         {isHistoryOpen && (
           <RecentHistory
@@ -365,8 +385,8 @@ export default function Home() {
               </span>
             </div>
 
-            <div className="grid gap-6 lg:grid-cols-12">
-              <div className="lg:col-span-7">
+            <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+              <div className="min-w-0 lg:col-span-7">
                 <VideoPreview
                   video={videoData}
                   videoUrl={videoUrl}
@@ -379,7 +399,7 @@ export default function Home() {
                   }}
                 />
               </div>
-              <div className="lg:col-span-5">
+              <div className="min-w-0 lg:col-span-5">
                 <DownloadPanel
                   key={`${videoData.id || "panel"}-${initialFormat}`}
                   videoUrl={videoUrl}
@@ -409,21 +429,7 @@ export default function Home() {
         )}
       </main>
 
-      <footer className="mt-12 w-full bg-card/60 py-10">
-        <div className="mx-auto flex max-w-6xl flex-col gap-4 px-4 text-[13px] text-muted-foreground sm:px-6">
-          <div className="flex flex-col items-center justify-between gap-3 sm:flex-row">
-            <span translate="no" className="font-display text-sm font-bold text-foreground">
-              YTDLER
-            </span>
-            <p className="text-xs">
-              © {currentYear} <span translate="no">YTDLER</span>. All rights reserved.
-            </p>
-          </div>
-          <p className="text-center text-xs leading-relaxed sm:text-left">
-            Disclaimer: YTDLER is an independent utility and is not affiliated with, endorsed by, or sponsored by YouTube or Google LLC. Users are solely responsible for respecting intellectual property rights and ensuring they have permission before downloading content.
-          </p>
-        </div>
-      </footer>
+      <SiteFooter />
     </div>
   )
 }
