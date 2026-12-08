@@ -74,7 +74,7 @@ export function VideoPreview({
   }
 
   return (
-    <article className="sheet-elevated flex flex-col space-y-4 rounded-[26px] p-5 sm:p-6">
+    <article className="sheet-elevated flex min-w-0 flex-col space-y-4 rounded-[26px] p-4 sm:p-6">
       <div className="relative aspect-video w-full overflow-hidden rounded-[18px] bg-secondary">
         <img
           src={video.thumbnail}
