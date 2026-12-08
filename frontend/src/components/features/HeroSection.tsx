@@ -1,14 +1,22 @@
 "use client"
 
 import React, { useEffect, useRef, useState } from "react"
+import Link from "next/link"
 import {
+  ArrowRight,
   ClipboardPaste,
   Download,
+  Film,
+  Image as ImageIcon,
   Loader2,
+  Music,
+  Scissors,
   ShieldCheck,
+  Subtitles,
   Video,
   X,
   Zap,
+  type LucideIcon,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { VideoService } from "@/services/video.service"
@@ -45,6 +53,56 @@ const LOADING_STAGES = [
   "Preparing format list...",
 ]
 
+const OUTPUTS: {
+  id: PreferredPreset
+  href: string
+  icon: LucideIcon
+  title: string
+  detail: string
+  tag: string
+}[] = [
+  {
+    id: "video",
+    href: "/youtube-video-downloader",
+    icon: Film,
+    title: "Video",
+    detail: "Up to 8K, with sound",
+    tag: "MP4",
+  },
+  {
+    id: "audio",
+    href: "/youtube-to-mp3",
+    icon: Music,
+    title: "Audio",
+    detail: "Extract soundtrack",
+    tag: "MP3",
+  },
+  {
+    id: "clip",
+    href: "/youtube-clip-trimmer",
+    icon: Scissors,
+    title: "Clip",
+    detail: "Trim exact timestamps",
+    tag: "CUT",
+  },
+  {
+    id: "captions",
+    href: "/youtube-subtitle-downloader",
+    icon: Subtitles,
+    title: "Captions",
+    detail: "Download or embed subs",
+    tag: "SRT",
+  },
+  {
+    id: "thumbnail",
+    href: "/youtube-thumbnail-downloader",
+    icon: ImageIcon,
+    title: "Thumbnail",
+    detail: "Full HD video cover",
+    tag: "JPG",
+  },
+]
+
 function useRotatingHint(active: boolean) {
   const [index, setIndex] = useState(0)
   useEffect(() => {
@@ -62,6 +120,7 @@ export function HeroSection({
   headlinePrefix = "YouTube Video",
   headlineHighlight = "Downloader",
   subtitle = "Save public YouTube videos, Shorts, audio, trimmed clips, and captions directly to your device. Free, fast, and no account login needed.",
+  showOutputsGrid = true,
   processingStage,
   onVideoUrlSubmit,
   onPrefetch,
@@ -349,6 +408,56 @@ export function HeroSection({
             </li>
           ))}
         </ul>
+
+        {showOutputsGrid && (
+          <div
+            className="rise mt-10 w-full max-w-4xl text-left"
+            style={{ "--i": 3 } as React.CSSProperties}
+          >
+            <div className="sheet-elevated rounded-[28px] p-3 sm:p-4">
+              <div className="flex items-center justify-between px-3 pt-2 pb-3">
+                <h2 className="font-display text-lg font-bold text-foreground">
+                  One link, every format
+                </h2>
+                <Link
+                  href="/youtube-batch-downloader"
+                  className="text-xs font-medium text-muted-foreground underline decoration-transparent underline-offset-4 transition-[color,text-decoration-color] hover:text-foreground hover:decoration-current"
+                >
+                  Batch queue
+                </Link>
+              </div>
+              <ul className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
+                {OUTPUTS.map(({ id, href, icon: Icon, title, detail, tag }) => (
+                  <li key={id}>
+                    <Link
+                      href={href}
+                      className="group/row press flex items-center gap-3 rounded-[18px] px-3 py-2.5 transition-colors hover:bg-secondary/75"
+                    >
+                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[12px] bg-secondary text-foreground transition-colors duration-200 group-hover/row:bg-primary group-hover/row:text-primary-foreground">
+                        <Icon className="h-4 w-4" aria-hidden="true" />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-[14px] font-semibold text-foreground">
+                          {title}
+                        </span>
+                        <span className="block truncate text-xs text-muted-foreground">
+                          {detail}
+                        </span>
+                      </span>
+                      <span className="rounded-[6px] bg-secondary px-2 py-0.5 font-display text-[11px] font-bold tracking-wide text-muted-foreground tabular-nums transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover/row:-translate-x-1">
+                        {tag}
+                      </span>
+                      <ArrowRight
+                        className="h-3.5 w-3.5 -translate-x-1 text-muted-foreground opacity-0 transition-[transform,opacity] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover/row:translate-x-0 group-hover/row:opacity-100"
+                        aria-hidden="true"
+                      />
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        )}
       </div>
     </section>
   )
