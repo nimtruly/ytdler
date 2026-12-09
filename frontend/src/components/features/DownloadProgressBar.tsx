@@ -1,10 +1,13 @@
 "use client"
 
-import { CheckCircle2, AlertCircle, Loader2 } from "lucide-react"
+import { AlertCircle, CheckCircle2, Download, Loader2, RotateCcw, X } from "lucide-react"
+import { VideoService } from "@/services/video.service"
 import type { DownloadJobProgress } from "@/types/video.types"
 
 interface DownloadProgressBarProps {
   progress: DownloadJobProgress
+  onRetry?: () => void
+  onDismiss?: () => void
 }
 
 function formatBytes(bytes?: number): string | null {
@@ -15,11 +18,21 @@ function formatBytes(bytes?: number): string | null {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
-export function DownloadProgressBar({ progress }: DownloadProgressBarProps) {
+export function DownloadProgressBar({
+  progress,
+  onRetry,
+  onDismiss,
+}: DownloadProgressBarProps) {
   const pct = Math.max(0, Math.min(100, Math.round(progress.percent)))
   const isReady = progress.status === "ready"
   const isError = progress.status === "error"
   const sizeLabel = formatBytes(progress.sizeBytes)
+
+  const handleManualSave = () => {
+    if (!progress.downloadUrl) return
+    const fileUrl = VideoService.getJobFileUrl(progress.downloadUrl)
+    VideoService.triggerBrowserDownload(fileUrl, progress.filename)
+  }
 
   return (
     <div
@@ -48,9 +61,21 @@ export function DownloadProgressBar({ progress }: DownloadProgressBarProps) {
           <span className="truncate">{progress.stage}</span>
         </div>
 
-        <span className="shrink-0 font-mono text-xs font-semibold tabular-nums text-foreground">
-          {pct}%
-        </span>
+        <div className="flex shrink-0 items-center gap-2">
+          <span className="font-mono text-xs font-semibold tabular-nums text-foreground">
+            {pct}%
+          </span>
+          {(isReady || isError) && onDismiss && (
+            <button
+              type="button"
+              onClick={onDismiss}
+              aria-label="Dismiss progress"
+              className="press flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground hover:bg-background hover:text-foreground"
+            >
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          )}
+        </div>
       </div>
 
       <div
@@ -70,7 +95,7 @@ export function DownloadProgressBar({ progress }: DownloadProgressBarProps) {
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
-        <span className="truncate font-mono tabular-nums">
+        <span className="min-w-0 flex-1 truncate font-mono tabular-nums">
           {isError
             ? progress.error || "Download failed. Please try again."
             : isReady
@@ -82,6 +107,28 @@ export function DownloadProgressBar({ progress }: DownloadProgressBarProps) {
                   .filter(Boolean)
                   .join(" | ") || "Preparing stream..."}
         </span>
+
+        {isReady && progress.downloadUrl && (
+          <button
+            type="button"
+            onClick={handleManualSave}
+            className="press inline-flex h-7 shrink-0 items-center gap-1.5 rounded-lg bg-primary px-2.5 text-[11px] font-semibold text-primary-foreground hover:opacity-90"
+          >
+            <Download className="h-3 w-3" aria-hidden="true" />
+            Save file
+          </button>
+        )}
+
+        {isError && onRetry && (
+          <button
+            type="button"
+            onClick={onRetry}
+            className="press inline-flex h-7 shrink-0 items-center gap-1.5 rounded-lg bg-background px-2.5 text-[11px] font-semibold text-foreground hover:bg-background/80"
+          >
+            <RotateCcw className="h-3 w-3" aria-hidden="true" />
+            Retry
+          </button>
+        )}
       </div>
     </div>
   )
