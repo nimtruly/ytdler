@@ -116,14 +116,17 @@ export class VideoService {
     return `${API_BASE_URL}/api/video/thumbnail?${params.toString()}`;
   }
 
-  static triggerBrowserDownload(downloadUrl: string): void {
-    const iframe = document.createElement("iframe");
-    iframe.style.display = "none";
-    iframe.src = downloadUrl;
-    document.body.appendChild(iframe);
+  static triggerBrowserDownload(downloadUrl: string, filename?: string): void {
+    const link = document.createElement("a");
+    link.href = downloadUrl;
+    link.download = filename || "";
+    link.rel = "noopener";
+    link.style.display = "none";
+    document.body.appendChild(link);
+    link.click();
     setTimeout(() => {
-      iframe.remove();
-    }, 5 * 60 * 1000);
+      link.remove();
+    }, 1000);
   }
 
   static prefetchVideoInfo(url: string): void {
