@@ -239,7 +239,7 @@ export class YouTubeService {
         tracks.push({
           lang,
           name: first?.name || lang.toUpperCase(),
-          isAuto,
+          ...(isAuto ? { isAuto: true } : {}),
         });
       }
     };
@@ -304,6 +304,8 @@ export class YouTubeService {
           "--no-playlist",
           "--no-warnings",
           "--no-check-formats",
+          "--extractor-args",
+          "youtube:skip=hls,translated_subs",
           "--socket-timeout",
           "15",
           "--js-runtimes",
@@ -321,23 +323,74 @@ export class YouTubeService {
         }
         const info = JSON.parse(jsonLine);
 
-        const formats: VideoFormat[] = (info.formats || [])
-          .filter(
-            (f: any) => f.ext && (f.vcodec !== "none" || f.acodec !== "none"),
-          )
-          .map((f: any) => ({
+        const rawFormats: any[] = (info.formats || []).filter(
+          (f: any) => f.ext && (f.vcodec !== "none" || f.acodec !== "none"),
+        );
+        const hasNonHls = rawFormats.some(
+          (f) => !String(f.protocol || "").startsWith("m3u8"),
+        );
+        const deduped = new Map<string, any>();
+        for (const f of rawFormats) {
+          if (hasNonHls && String(f.protocol || "").startsWith("m3u8")) continue;
+          if (/-drc$/i.test(String(f.format_id || ""))) continue;
+
+          const hasVideo = Boolean(f.vcodec && f.vcodec !== "none");
+          const hasAudio = Boolean(f.acodec && f.acodec !== "none");
+          const vPrefix = hasVideo ? String(f.vcodec).split(".")[0] : "";
+          const aPrefix = hasAudio ? String(f.acodec).split(".")[0] : "";
+
+          let key: string;
+          if (hasVideo) {
+            const h = typeof f.height === "number" ? f.height : 0;
+            const fpsBucket = typeof f.fps === "number" && f.fps > 30 ? 60 : 30;
+            key = `v:${h}:${fpsBucket}:${vPrefix}:${f.ext}`;
+          } else {
+            const abrBucket = Math.round((Number(f.abr || f.tbr) || 0) / 16) * 16;
+            key = `a:${aPrefix}:${f.ext}:${abrBucket}`;
+          }
+
+          const existing = deduped.get(key);
+          const score =
+            (Number(f.vbr || f.abr || f.tbr) || 0) * 1000 +
+            (Number(f.filesize ?? f.filesize_approx) || 0) / 1e6;
+          const prevScore = existing
+            ? (Number(existing.vbr || existing.abr || existing.tbr) || 0) * 1000 +
+              (Number(existing.filesize ?? existing.filesize_approx) || 0) / 1e6
+            : -1;
+          if (!existing || score > prevScore) {
+            deduped.set(key, f);
+          }
+        }
+
+        const formats: VideoFormat[] = Array.from(deduped.values()).map((f: any) => {
+          const hasVideo = Boolean(f.vcodec && f.vcodec !== "none");
+          const hasAudio = Boolean(f.acodec && f.acodec !== "none");
+          const vbr = typeof f.vbr === "number" ? Math.round(f.vbr) : undefined;
+          const abr = typeof f.abr === "number" ? Math.round(f.abr) : undefined;
+          const tbr =
+            !vbr && !abr && typeof f.tbr === "number"
+              ? Math.round(f.tbr)
+              : undefined;
+          const filesize = f.filesize ?? f.filesize_approx;
+
+          const item: VideoFormat = {
             formatId: f.format_id,
             ext: f.ext,
-            resolution: f.resolution || (f.height ? `${f.height}p` : "audio"),
-            fps: typeof f.fps === "number" ? Math.round(f.fps) : undefined,
-            filesize: f.filesize ?? f.filesize_approx,
-            formatNote: f.format_note,
-            vcodec: f.vcodec,
-            acodec: f.acodec,
-            tbr: typeof f.tbr === "number" ? Math.round(f.tbr) : undefined,
-            vbr: typeof f.vbr === "number" ? Math.round(f.vbr) : undefined,
-            abr: typeof f.abr === "number" ? Math.round(f.abr) : undefined,
-          }));
+            resolution: f.height ? `${f.height}p` : f.resolution || "audio",
+          };
+          if (typeof f.fps === "number" && hasVideo) item.fps = Math.round(f.fps);
+          if (typeof filesize === "number" && filesize > 0) item.filesize = filesize;
+          if (hasVideo) item.vcodec = String(f.vcodec).split(".")[0];
+          if (hasAudio) item.acodec = String(f.acodec).split(".")[0];
+          if (vbr) item.vbr = vbr;
+          if (abr) item.abr = abr;
+          if (tbr) item.tbr = tbr;
+          return item;
+        });
+
+        const rawDesc = typeof info.description === "string" ? info.description.trim() : "";
+        const description =
+          rawDesc.length > 500 ? `${rawDesc.slice(0, 500).trimEnd()}...` : rawDesc || undefined;
 
         const result: VideoInfo = {
           id: info.id,
@@ -345,7 +398,7 @@ export class YouTubeService {
           duration: info.duration,
           thumbnail: info.thumbnail,
           author: info.uploader || info.channel || "Unknown Channel",
-          description: info.description,
+          ...(description ? { description } : {}),
           viewCount: info.view_count,
           uploadDate: info.upload_date,
           formats,
@@ -969,9 +1022,10 @@ export class YouTubeService {
       this.downloadsDir,
       `${jobId}_%(title).120B.%(ext)s`,
     );
+    let infoJsonPath: string | null = null;
 
-    try {
-      const args = [
+    const buildSubArgs = (useInfoPath: string | null): string[] => {
+      const base = [
         "--skip-download",
         "--write-subs",
         "--write-auto-subs",
@@ -988,11 +1042,35 @@ export class YouTubeService {
         "node",
         "--output",
         outputTemplate,
-        "--",
-        normalizedUrl,
       ];
+      if (useInfoPath) {
+        base.push("--load-info-json", useInfoPath);
+      } else {
+        base.push(
+          "--extractor-args",
+          "youtube:skip=hls,dash",
+          "--",
+          normalizedUrl,
+        );
+      }
+      return base;
+    };
 
-      await this.ytDlp.execPromise(args);
+    try {
+      const cachedRaw = this.getCachedRawInfo(this.getCacheKey(normalizedUrl));
+      if (cachedRaw) {
+        infoJsonPath = path.join(this.downloadsDir, `${jobId}.info.json`);
+        await fsp.writeFile(infoJsonPath, cachedRaw, "utf8");
+      }
+
+      try {
+        await this.ytDlp.execPromise(buildSubArgs(infoJsonPath));
+      } catch (firstErr) {
+        if (!infoJsonPath) throw firstErr;
+        await fsp.unlink(infoJsonPath).catch(() => {});
+        infoJsonPath = null;
+        await this.ytDlp.execPromise(buildSubArgs(null));
+      }
 
       const dirEntries = await fsp.readdir(this.downloadsDir);
       const match = dirEntries.find(
@@ -1011,6 +1089,10 @@ export class YouTubeService {
       throw new Error(
         `Failed to download subtitles: ${error instanceof Error ? error.message : "Unknown error"}`,
       );
+    } finally {
+      if (infoJsonPath) {
+        void fsp.unlink(infoJsonPath).catch(() => {});
+      }
     }
   }
 
