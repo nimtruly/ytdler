@@ -334,6 +334,9 @@ export class YouTubeService {
             formatNote: f.format_note,
             vcodec: f.vcodec,
             acodec: f.acodec,
+            tbr: typeof f.tbr === "number" ? Math.round(f.tbr) : undefined,
+            vbr: typeof f.vbr === "number" ? Math.round(f.vbr) : undefined,
+            abr: typeof f.abr === "number" ? Math.round(f.abr) : undefined,
           }));
 
         const result: VideoInfo = {
@@ -428,6 +431,7 @@ export class YouTubeService {
     jobId: string,
     options?: {
       formatId?: string;
+      audioFormatId?: string;
       format?: string;
       quality?: string;
       container?: string;
@@ -441,6 +445,7 @@ export class YouTubeService {
     useCachedInfoJson: boolean = true,
   ): Promise<{ args: string[]; suffix: string; infoJsonPath: string | null }> {
     const formatId = options?.formatId;
+    const audioFormatId = options?.audioFormatId;
     const format = options?.format;
     const quality = options?.quality;
     const container = options?.container?.toLowerCase();
@@ -448,6 +453,10 @@ export class YouTubeService {
 
     if (formatId && !this.isValidFormatId(formatId)) {
       throw new Error("Invalid formatId parameter");
+    }
+
+    if (audioFormatId && !this.isValidFormatId(audioFormatId)) {
+      throw new Error("Invalid audioFormatId parameter");
     }
 
     if (container && !ALLOWED_VIDEO_CONTAINERS.has(container)) {
@@ -527,17 +536,13 @@ export class YouTubeService {
       );
     }
 
-    if (formatId) {
-      args.push("--format", `${formatId}+bestaudio/best`);
-      if (container) {
-        args.push("--merge-output-format", container);
-      }
-    } else if (format === "audio") {
+    if (format === "audio") {
       const targetAudioFmt = audioFormat || "mp3";
       const audioBitrate = quality === "128kbps" ? "128K" : "320K";
-      // Prefer native m4a/opus audio streams to avoid unnecessary transcoding
-      const audioSelector =
-        targetAudioFmt === "m4a"
+      // Prefer exact user-chosen audio stream if provided, else native m4a/opus fast-path
+      const audioSelector = audioFormatId
+        ? `${audioFormatId}/bestaudio/best`
+        : targetAudioFmt === "m4a"
           ? "bestaudio[ext=m4a]/bestaudio/best"
           : targetAudioFmt === "opus"
             ? "bestaudio[ext=webm]/bestaudio/best"
@@ -551,31 +556,40 @@ export class YouTubeService {
         "--audio-quality",
         audioBitrate,
       );
+    } else if (formatId) {
+      const formatExpr = audioFormatId
+        ? `${formatId}+${audioFormatId}/${formatId}+bestaudio/best`
+        : `${formatId}+bestaudio/best`;
+      args.push("--format", formatExpr);
+      if (container) {
+        args.push("--merge-output-format", container);
+      }
     } else {
       const preferMp4 = !container || container === "mp4";
+      const audioPart = audioFormatId || (preferMp4 ? "bestaudio[ext=m4a]" : "bestaudio");
       if (quality && quality !== "best" && quality !== "highest") {
         const height = parseInt(quality, 10);
         if (!isNaN(height) && height > 0) {
           args.push(
             "--format",
             preferMp4
-              ? `bestvideo[height<=${height}][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=${height}]+bestaudio/best`
-              : `bestvideo[height<=${height}]+bestaudio/best`,
+              ? `bestvideo[height<=${height}][ext=mp4]+${audioPart}/bestvideo[height<=${height}]+bestaudio/best`
+              : `bestvideo[height<=${height}]+${audioPart}/bestvideo[height<=${height}]+bestaudio/best`,
           );
         } else {
           args.push(
             "--format",
             preferMp4
-              ? "bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo+bestaudio/best"
-              : "bestvideo+bestaudio/best",
+              ? `bestvideo[ext=mp4]+${audioPart}/bestvideo+bestaudio/best`
+              : `bestvideo+${audioPart}/bestvideo+bestaudio/best`,
           );
         }
       } else {
         args.push(
           "--format",
           preferMp4
-            ? "bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo+bestaudio/best"
-            : "bestvideo+bestaudio/best",
+            ? `bestvideo[ext=mp4]+${audioPart}/bestvideo+bestaudio/best`
+            : `bestvideo+${audioPart}/bestvideo+bestaudio/best`,
         );
       }
       if (container) {
@@ -764,6 +778,7 @@ export class YouTubeService {
     url: string,
     options: {
       formatId?: string;
+      audioFormatId?: string;
       format?: string;
       quality?: string;
       container?: string;
@@ -866,6 +881,7 @@ export class YouTubeService {
     url: string,
     options?: {
       formatId?: string;
+      audioFormatId?: string;
       format?: string;
       quality?: string;
       container?: string;

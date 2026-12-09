@@ -1,7 +1,7 @@
 "use client"
 
 import { useMemo, useState } from "react"
-import { Download, FileAudio, FileVideo, Scissors, Subtitles } from "lucide-react"
+import { Download, FileAudio, FileVideo, Gauge, Scissors, Subtitles } from "lucide-react"
 import { toast } from "react-hot-toast"
 import { Button } from "@/components/ui/button"
 import {
@@ -18,6 +18,7 @@ import { VideoService } from "@/services/video.service"
 import type {
   DownloadJobProgress,
   DownloadRequest,
+  VideoFormat,
   VideoInfo,
 } from "@/types/video.types"
 
@@ -85,6 +86,30 @@ function formatBytes(bytes?: number): string | null {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
+function getStreamBitrateKbps(f: VideoFormat, kind: "video" | "audio"): number {
+  if (kind === "audio") {
+    return Math.round(f.abr || f.tbr || 0)
+  }
+  return Math.round(f.vbr || f.tbr || 0)
+}
+
+function formatCodecBadge(codec?: string): string {
+  if (!codec || codec === "none") return ""
+  const lower = codec.toLowerCase()
+  if (lower.startsWith("av01")) return "AV1"
+  if (lower.startsWith("vp9") || lower.startsWith("vp09")) return "VP9"
+  if (lower.startsWith("avc1") || lower.startsWith("h264")) return "H.264"
+  if (lower.startsWith("mp4a")) return "AAC"
+  if (lower.startsWith("opus")) return "Opus"
+  return codec.split(".")[0].toUpperCase()
+}
+
+function formatBitrateLabel(kbps: number): string {
+  if (kbps <= 0) return "Auto"
+  if (kbps >= 1000) return `${(kbps / 1000).toFixed(2)} Mbps`
+  return `${kbps} kbps`
+}
+
 function parseStampToSeconds(stamp: string): number | null {
   const trimmed = stamp.trim()
   if (!trimmed) return null
@@ -121,6 +146,9 @@ export function DownloadPanel({
   )
   const [videoContainer, setVideoContainer] = useState<string>("mp4")
   const [audioFormat, setAudioFormat] = useState<string>("mp3")
+  const [customBitrateEnabled, setCustomBitrateEnabled] = useState(false)
+  const [selectedVideoFormatId, setSelectedVideoFormatId] = useState<string>("auto")
+  const [selectedAudioFormatId, setSelectedAudioFormatId] = useState<string>("auto")
   const [startInput, setStartInput] = useState<string | null>(null)
   const [endInput, setEndInput] = useState<string | null>(null)
   const [trimError, setTrimError] = useState<string | null>(null)
@@ -138,47 +166,99 @@ export function DownloadPanel({
   const displayedStart = startInput ?? formatTimecode(startSec)
   const displayedEnd = endInput ?? formatTimecode(endSec)
 
-  const { maxHeight, availableQualities, sizeByHeight, bestAudioSize } =
-    useMemo(() => {
-      const formats = videoData?.formats || []
-      const videoFormats = formats.filter(
-        (f) => f.vcodec && f.vcodec !== "none",
-      )
-      const audioFormats = formats.filter(
+  const {
+    maxHeight,
+    availableQualities,
+    sizeByHeight,
+    bestAudioSize,
+    allVideoStreams,
+    allAudioStreams,
+  } = useMemo(() => {
+    const formats = videoData?.formats || []
+    const videoFormats = formats
+      .filter((f) => f.vcodec && f.vcodec !== "none")
+      .sort((a, b) => {
+        const hDiff = getHeight(b.resolution || "") - getHeight(a.resolution || "")
+        if (hDiff !== 0) return hDiff
+        return getStreamBitrateKbps(b, "video") - getStreamBitrateKbps(a, "video")
+      })
+    const audioFormats = formats
+      .filter(
         (f) =>
           (!f.vcodec || f.vcodec === "none") && f.acodec && f.acodec !== "none",
       )
-
-      const bestAudio = audioFormats.reduce(
-        (acc, f) => Math.max(acc, f.filesize || 0),
-        0,
+      .sort(
+        (a, b) =>
+          getStreamBitrateKbps(b, "audio") - getStreamBitrateKbps(a, "audio"),
       )
 
-      const map = new Map<number, number>()
-      let max = 0
-      for (const f of videoFormats) {
-        const h = getHeight(f.resolution || "")
-        if (h > max) max = h
-        if (h > 0 && f.filesize) {
-          const prev = map.get(h) || 0
-          if (f.filesize > prev) map.set(h, f.filesize)
-        }
-      }
+    const bestAudio = audioFormats.reduce(
+      (acc, f) => Math.max(acc, f.filesize || 0),
+      0,
+    )
 
-      const resolvedMax = max > 0 ? max : 1080
-      return {
-        maxHeight: resolvedMax,
-        availableQualities: STANDARD_QUALITIES.filter(
-          (q) => q.height <= resolvedMax,
-        ),
-        sizeByHeight: map,
-        bestAudioSize: bestAudio,
+    const map = new Map<number, number>()
+    let max = 0
+    for (const f of videoFormats) {
+      const h = getHeight(f.resolution || "")
+      if (h > max) max = h
+      if (h > 0 && f.filesize) {
+        const prev = map.get(h) || 0
+        if (f.filesize > prev) map.set(h, f.filesize)
       }
-    }, [videoData?.formats])
+    }
+
+    const resolvedMax = max > 0 ? max : 1080
+    return {
+      maxHeight: resolvedMax,
+      availableQualities: STANDARD_QUALITIES.filter(
+        (q) => q.height <= resolvedMax,
+      ),
+      sizeByHeight: map,
+      bestAudioSize: bestAudio,
+      allVideoStreams: videoFormats,
+      allAudioStreams: audioFormats,
+    }
+  }, [videoData?.formats])
+
+  const filteredVideoStreams = useMemo(() => {
+    if (quality === "best" || quality === "highest") {
+      return allVideoStreams
+    }
+    const targetHeight = parseInt(quality, 10)
+    if (isNaN(targetHeight) || targetHeight <= 0) return allVideoStreams
+    const exact = allVideoStreams.filter(
+      (f) => getHeight(f.resolution || "") === targetHeight,
+    )
+    return exact.length > 0 ? exact : allVideoStreams
+  }, [allVideoStreams, quality])
+
+  const activeVideoStream = useMemo(
+    () =>
+      customBitrateEnabled && selectedVideoFormatId !== "auto"
+        ? filteredVideoStreams.find((f) => f.formatId === selectedVideoFormatId) ||
+          null
+        : null,
+    [customBitrateEnabled, selectedVideoFormatId, filteredVideoStreams],
+  )
+
+  const activeAudioStream = useMemo(
+    () =>
+      customBitrateEnabled && selectedAudioFormatId !== "auto"
+        ? allAudioStreams.find((f) => f.formatId === selectedAudioFormatId) ||
+          null
+        : null,
+    [customBitrateEnabled, selectedAudioFormatId, allAudioStreams],
+  )
 
   const estimatedSize = useMemo(() => {
     if (format === "audio") {
-      return formatBytes(bestAudioSize || undefined)
+      const chosenBytes = activeAudioStream?.filesize || bestAudioSize
+      return formatBytes(chosenBytes || undefined)
+    }
+    const audioBytes = activeAudioStream?.filesize ?? bestAudioSize
+    if (activeVideoStream?.filesize) {
+      return formatBytes(activeVideoStream.filesize + audioBytes)
     }
     const targetHeight =
       quality === "best" || quality === "highest"
@@ -186,8 +266,16 @@ export function DownloadPanel({
         : parseInt(quality, 10)
     const videoBytes = sizeByHeight.get(targetHeight)
     if (!videoBytes) return null
-    return formatBytes(videoBytes + bestAudioSize)
-  }, [format, quality, maxHeight, sizeByHeight, bestAudioSize])
+    return formatBytes(videoBytes + audioBytes)
+  }, [
+    format,
+    quality,
+    maxHeight,
+    sizeByHeight,
+    bestAudioSize,
+    activeVideoStream,
+    activeAudioStream,
+  ])
 
   const commitStartStamp = (raw: string) => {
     setStartInput(null)
@@ -233,9 +321,25 @@ export function DownloadPanel({
       }
     }
 
+    const chosenVideoId =
+      format === "video" && activeVideoStream
+        ? activeVideoStream.formatId
+        : undefined
+    const chosenAudioId = activeAudioStream
+      ? activeAudioStream.formatId
+      : undefined
+
     let suffix: string
     if (format === "audio") {
-      suffix = `(${quality || "320kbps"})`
+      const abr = activeAudioStream
+        ? getStreamBitrateKbps(activeAudioStream, "audio")
+        : 0
+      suffix = abr > 0 ? `(${abr}kbps)` : `(${quality || "320kbps"})`
+    } else if (activeVideoStream) {
+      const h = getHeight(activeVideoStream.resolution || "")
+      const vbr = getStreamBitrateKbps(activeVideoStream, "video")
+      const hTag = h > 0 ? `${h}p` : "Video"
+      suffix = vbr > 0 ? `(${hTag} ${vbr}kbps)` : `(${hTag})`
     } else if (quality === "best" || quality === "highest") {
       suffix = getShortHeightSuffix(maxHeight)
     } else {
@@ -244,6 +348,8 @@ export function DownloadPanel({
 
     onDownload({
       url: videoUrl,
+      formatId: chosenVideoId,
+      audioFormatId: chosenAudioId,
       format,
       quality,
       container: format === "video" ? videoContainer : undefined,
@@ -301,6 +407,7 @@ export function DownloadPanel({
               onClick={() => {
                 setFormat("video")
                 setQuality("best")
+                setSelectedVideoFormatId("auto")
               }}
               className={`flex min-h-[40px] items-center justify-center gap-2 rounded-md px-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                 format === "video"
@@ -319,6 +426,7 @@ export function DownloadPanel({
               onClick={() => {
                 setFormat("audio")
                 setQuality("320kbps")
+                setSelectedVideoFormatId("auto")
               }}
               className={`flex min-h-[40px] items-center justify-center gap-2 rounded-md px-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                 format === "audio"
@@ -340,7 +448,13 @@ export function DownloadPanel({
           >
             Quality
           </Label>
-          <Select value={quality} onValueChange={setQuality}>
+          <Select
+            value={quality}
+            onValueChange={(next) => {
+              setQuality(next)
+              setSelectedVideoFormatId("auto")
+            }}
+          >
             <SelectTrigger id="quality-select" className="h-11 text-sm">
               <SelectValue placeholder="Select quality" />
             </SelectTrigger>
@@ -413,6 +527,131 @@ export function DownloadPanel({
             )}
           </div>
         </div>
+
+        {/* Bitrate Selector */}
+        {(allVideoStreams.length > 0 || allAudioStreams.length > 0) && (
+          <div className="space-y-3 rounded-lg bg-secondary/70 p-3.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Gauge className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+                <span className="text-sm font-medium text-foreground">
+                  Custom bitrate
+                </span>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={customBitrateEnabled}
+                onClick={() => setCustomBitrateEnabled((v) => !v)}
+                className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                  customBitrateEnabled ? "bg-primary" : "bg-background"
+                }`}
+              >
+                <span className="sr-only">Enable custom bitrate selection</span>
+                <span
+                  className={`inline-block h-4 w-4 transform rounded-full transition-transform ${
+                    customBitrateEnabled
+                      ? "translate-x-6 bg-primary-foreground"
+                      : "translate-x-1 bg-muted-foreground"
+                  }`}
+                />
+              </button>
+            </div>
+
+            {customBitrateEnabled && (
+              <div className="space-y-2.5">
+                {format === "video" && filteredVideoStreams.length > 0 && (
+                  <div className="space-y-1">
+                    <Label
+                      htmlFor="video-bitrate-select"
+                      className="text-xs text-muted-foreground"
+                    >
+                      Video stream bitrate
+                    </Label>
+                    <Select
+                      value={selectedVideoFormatId}
+                      onValueChange={setSelectedVideoFormatId}
+                    >
+                      <SelectTrigger
+                        id="video-bitrate-select"
+                        className="h-9 bg-background text-xs"
+                      >
+                        <SelectValue placeholder="Auto (Max bitrate)" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="auto">
+                          Auto (Highest compatible)
+                        </SelectItem>
+                        {filteredVideoStreams.map((stream) => {
+                          const kbps = getStreamBitrateKbps(stream, "video")
+                          const h = getHeight(stream.resolution || "")
+                          const resText = h > 0 ? `${h}p${stream.fps && stream.fps > 30 ? stream.fps : ""}` : stream.resolution
+                          const codec = formatCodecBadge(stream.vcodec)
+                          const size = formatBytes(stream.filesize)
+                          return (
+                            <SelectItem
+                              key={stream.formatId}
+                              value={stream.formatId}
+                            >
+                              {formatBitrateLabel(kbps)} · {resText}
+                              {codec ? ` · ${codec}` : ""}
+                              {size ? ` · ~${size}` : ""}
+                            </SelectItem>
+                          )
+                        })}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
+
+                {allAudioStreams.length > 0 && (
+                  <div className="space-y-1">
+                    <Label
+                      htmlFor="audio-bitrate-select"
+                      className="text-xs text-muted-foreground"
+                    >
+                      {format === "audio"
+                        ? "Source audio stream bitrate"
+                        : "Audio track bitrate"}
+                    </Label>
+                    <Select
+                      value={selectedAudioFormatId}
+                      onValueChange={setSelectedAudioFormatId}
+                    >
+                      <SelectTrigger
+                        id="audio-bitrate-select"
+                        className="h-9 bg-background text-xs"
+                      >
+                        <SelectValue placeholder="Auto (Max bitrate)" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="auto">
+                          Auto (Highest bitrate)
+                        </SelectItem>
+                        {allAudioStreams.map((stream) => {
+                          const kbps = getStreamBitrateKbps(stream, "audio")
+                          const codec = formatCodecBadge(stream.acodec)
+                          const size = formatBytes(stream.filesize)
+                          return (
+                            <SelectItem
+                              key={stream.formatId}
+                              value={stream.formatId}
+                            >
+                              {formatBitrateLabel(kbps)}
+                              {codec ? ` · ${codec}` : ""} ·{" "}
+                              {stream.ext.toUpperCase()}
+                              {size ? ` · ~${size}` : ""}
+                            </SelectItem>
+                          )
+                        })}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Clip Trimmer */}
         <div className="space-y-3 rounded-lg bg-secondary/70 p-3.5">
