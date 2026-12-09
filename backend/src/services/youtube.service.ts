@@ -3,7 +3,7 @@ import crypto from "crypto";
 import path from "path";
 import fs from "fs";
 import fsp from "fs/promises";
-import { VideoInfo, VideoFormat } from "../types/video.types";
+import { VideoInfo, VideoFormat, SubtitleTrack } from "../types/video.types";
 
 const ALLOWED_YOUTUBE_HOSTS = new Set([
   "youtube.com",
@@ -16,6 +16,7 @@ const ALLOWED_YOUTUBE_HOSTS = new Set([
 
 const ALLOWED_VIDEO_CONTAINERS = new Set(["mp4", "webm", "mkv"]);
 const ALLOWED_AUDIO_FORMATS = new Set(["mp3", "m4a", "opus", "wav"]);
+const ALLOWED_SUB_FORMATS = new Set(["srt", "vtt"]);
 
 const INFO_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
 const INFO_CACHE_MAX_ENTRIES = 100;
@@ -164,6 +165,34 @@ export class YouTubeService {
     return /^[a-zA-Z0-9._+-]{1,64}$/.test(formatId);
   }
 
+  private isValidSubLang(lang: string): boolean {
+    return /^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8})?$/.test(lang);
+  }
+
+  private extractSubtitleTracks(info: any): SubtitleTrack[] {
+    const seen = new Set<string>();
+    const tracks: SubtitleTrack[] = [];
+
+    const addFromMap = (map: Record<string, any[]> | undefined, isAuto: boolean) => {
+      if (!map || typeof map !== "object") return;
+      for (const [lang, entries] of Object.entries(map)) {
+        if (!this.isValidSubLang(lang) || seen.has(lang)) continue;
+        seen.add(lang);
+        const first = Array.isArray(entries) ? entries[0] : null;
+        tracks.push({
+          lang,
+          name: first?.name || lang.toUpperCase(),
+          isAuto,
+        });
+      }
+    };
+
+    addFromMap(info.subtitles, false);
+    addFromMap(info.automatic_captions, true);
+
+    return tracks.slice(0, 25);
+  }
+
   parseTimestampSeconds(value?: string): number | null {
     if (!value) return null;
     const trimmed = value.trim();
@@ -248,6 +277,7 @@ export class YouTubeService {
           viewCount: info.view_count,
           uploadDate: info.upload_date,
           formats,
+          subtitles: this.extractSubtitleTracks(info),
         };
 
         this.setCachedInfo(cacheKey, result);
@@ -335,6 +365,8 @@ export class YouTubeService {
       audioFormat?: string;
       startTime?: string;
       endTime?: string;
+      subLang?: string;
+      embedSubs?: boolean;
       suffix?: string;
     },
   ): Promise<{ filePath: string; filename: string }> {
@@ -453,6 +485,19 @@ export class YouTubeService {
         }
       }
 
+      if (options?.embedSubs && options?.subLang) {
+        if (!this.isValidSubLang(options.subLang)) {
+          throw new Error("Invalid subtitle language code");
+        }
+        args.push(
+          "--write-subs",
+          "--write-auto-subs",
+          "--sub-langs",
+          options.subLang,
+          "--embed-subs",
+        );
+      }
+
       args.push("--", normalizedUrl);
 
       console.log("Starting download job:", jobId);
@@ -499,6 +544,73 @@ export class YouTubeService {
       console.error("Download error:", error);
       throw new Error(
         `Failed to download video: ${error instanceof Error ? error.message : "Unknown error"}`,
+      );
+    }
+  }
+
+  async downloadSubtitles(
+    url: string,
+    lang: string,
+    subFormat: string = "srt",
+  ): Promise<{ filePath: string; filename: string }> {
+    await this.ensureYtDlpExists();
+
+    const normalizedUrl = this.normalizeUrl(url);
+    const fmt = subFormat.toLowerCase();
+
+    if (!this.isValidSubLang(lang)) {
+      throw new Error("Invalid subtitle language code");
+    }
+    if (!ALLOWED_SUB_FORMATS.has(fmt)) {
+      throw new Error("Unsupported subtitle format (use srt or vtt)");
+    }
+
+    const jobId = crypto.randomUUID().replace(/-/g, "").slice(0, 12);
+    const outputTemplate = path.join(
+      this.downloadsDir,
+      `${jobId}_%(title).120B.%(ext)s`,
+    );
+
+    try {
+      const args = [
+        "--skip-download",
+        "--write-subs",
+        "--write-auto-subs",
+        "--sub-langs",
+        lang,
+        "--convert-subs",
+        fmt,
+        "--no-playlist",
+        "--no-warnings",
+        "--restrict-filenames",
+        "--socket-timeout",
+        "15",
+        "--js-runtimes",
+        "node",
+        "--output",
+        outputTemplate,
+        "--",
+        normalizedUrl,
+      ];
+
+      await this.ytDlp.execPromise(args);
+
+      const dirEntries = await fsp.readdir(this.downloadsDir);
+      const match = dirEntries.find(
+        (name) => name.startsWith(`${jobId}_`) && name.endsWith(`.${fmt}`),
+      );
+
+      if (!match) {
+        throw new Error(`No ${lang} subtitles available for this video`);
+      }
+
+      const fullPath = path.join(this.downloadsDir, match);
+      const cleanName = match.slice(jobId.length + 1).replace(/_/g, " ");
+      return { filePath: fullPath, filename: cleanName };
+    } catch (error) {
+      void this.cleanupJobFiles(jobId);
+      throw new Error(
+        `Failed to download subtitles: ${error instanceof Error ? error.message : "Unknown error"}`,
       );
     }
   }
