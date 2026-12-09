@@ -43,7 +43,7 @@ export function ClipTimeline({
             ? `${formatTimecode(clampedStart)} → ${formatTimecode(clampedEnd)}`
             : `00:00 → ${formatTimecode(safeDuration)}`}
         </span>
-        <span className={trimEnabled ? "font-medium text-primary" : ""}>
+        <span className={trimEnabled ? "font-semibold text-foreground" : ""}>
           {trimEnabled
             ? `Clip ${formatTimecode(selectedLen)}`
             : `Full ${formatTimecode(safeDuration)}`}

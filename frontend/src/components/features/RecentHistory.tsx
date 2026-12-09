@@ -37,7 +37,7 @@ export function RecentHistory({
     <aside
       id={inline ? undefined : "recent-history-panel"}
       aria-label="Recent downloads"
-      className={inline ? "mx-auto mt-8 w-full max-w-3xl" : "mb-6"}
+      className={inline ? "mx-auto mt-10 w-full max-w-6xl" : "mb-6"}
     >
       <div className="mb-2.5 flex items-center justify-between gap-2">
         <div className="flex items-baseline gap-2">
@@ -75,7 +75,7 @@ export function RecentHistory({
       </div>
 
       {items.length === 0 ? (
-        <div className="surface-quiet rounded-xl px-5 py-6 text-center">
+        <div className="sheet-elevated rounded-[24px] px-5 py-8 text-center">
           <p className="text-sm font-medium text-foreground">
             No downloads yet
           </p>
@@ -88,7 +88,7 @@ export function RecentHistory({
           {items.map((item) => (
             <li
               key={item.id}
-              className="group flex flex-col gap-2.5 rounded-xl bg-card/70 px-3.5 py-2.5 transition-colors hover:bg-card sm:flex-row sm:items-center sm:justify-between"
+              className="group flex flex-col gap-2.5 rounded-[18px] bg-card px-4 py-3 transition-colors hover:bg-secondary/70 sm:flex-row sm:items-center sm:justify-between"
             >
               <div className="flex min-w-0 items-center gap-3">
                 <img

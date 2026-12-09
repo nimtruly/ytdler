@@ -74,8 +74,8 @@ export function VideoPreview({
   }
 
   return (
-    <article className="flex flex-col space-y-4">
-      <div className="relative aspect-video w-full overflow-hidden rounded-xl bg-card">
+    <article className="sheet-elevated flex flex-col space-y-4 rounded-[26px] p-5 sm:p-6">
+      <div className="relative aspect-video w-full overflow-hidden rounded-[18px] bg-secondary">
         <img
           src={video.thumbnail}
           alt={`Thumbnail for ${video.title}`}
@@ -97,7 +97,7 @@ export function VideoPreview({
       />
 
       <div className="space-y-3 pt-1">
-        <h2 className="line-clamp-2 text-xl font-semibold leading-snug tracking-[-0.02em] text-foreground">
+        <h2 className="font-display line-clamp-2 text-xl font-bold leading-snug tracking-[-0.02em] text-foreground sm:text-2xl">
           {video.title}
         </h2>
 
@@ -131,7 +131,7 @@ export function VideoPreview({
           <button
             type="button"
             onClick={handleDownloadThumbnail}
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-card px-3 text-xs font-medium text-foreground transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="press inline-flex h-10 items-center gap-1.5 rounded-xl bg-secondary px-3.5 text-xs font-medium text-foreground hover:bg-secondary/80"
           >
             <ImageDown className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
             Save thumbnail
@@ -140,10 +140,10 @@ export function VideoPreview({
           <button
             type="button"
             onClick={handleCopyUrl}
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-card px-3 text-xs font-medium text-foreground transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="press inline-flex h-10 items-center gap-1.5 rounded-xl bg-secondary px-3.5 text-xs font-medium text-foreground hover:bg-secondary/80"
           >
             {copied ? (
-              <Check className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+              <Check className="pop h-3.5 w-3.5 text-foreground" aria-hidden="true" />
             ) : (
               <Copy className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
             )}
@@ -154,7 +154,7 @@ export function VideoPreview({
             href={videoUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-card px-3 text-xs font-medium text-foreground transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="press inline-flex h-10 items-center gap-1.5 rounded-xl bg-secondary px-3.5 text-xs font-medium text-foreground hover:bg-secondary/80"
           >
             <ExternalLink className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
             YouTube

@@ -1,28 +1,40 @@
 import type { Metadata } from "next";
-import { IBM_Plex_Mono, IBM_Plex_Sans } from "next/font/google";
+import { Archivo, Inter } from "next/font/google";
 import "./globals.css";
 import { Toaster } from "react-hot-toast";
 import { ThemeProvider } from "@/components/features/ThemeProvider";
 
-const plexSans = IBM_Plex_Sans({
+const archivo = Archivo({
+  subsets: ["latin"],
+  weight: ["500", "600", "700", "800"],
+  variable: "--font-display",
+  display: "swap",
+});
+
+const inter = Inter({
   subsets: ["latin"],
   weight: ["400", "500", "600", "700"],
   variable: "--font-sans",
   display: "swap",
 });
 
-const plexMono = IBM_Plex_Mono({
-  subsets: ["latin"],
-  weight: ["400", "500", "600"],
-  variable: "--font-mono",
-  display: "swap",
-});
-
 export const metadata: Metadata = {
-  title: "ytdler — YouTube Media Extractor",
+  title: "YTDLER — YouTube Video, Audio & Clip Downloader",
   description:
-    "Extract YouTube video, audio, trimmed clips, HD thumbnails, and SRT/VTT captions.",
+    "Save public YouTube videos, Shorts, audio, trimmed clips, HD thumbnails, and SRT/VTT captions directly to your device. Free, fast, and no account login needed.",
 };
+
+const themeInitScript = `
+(function(){
+  try {
+    var stored = localStorage.getItem('ytdler-theme');
+    var dark = stored ? stored === 'dark' : true;
+    document.documentElement.classList.toggle('dark', dark);
+  } catch (e) {
+    document.documentElement.classList.add('dark');
+  }
+})();
+`;
 
 export default function RootLayout({
   children,
@@ -33,9 +45,10 @@ export default function RootLayout({
     <html
       lang="en"
       suppressHydrationWarning
-      className={`${plexSans.variable} ${plexMono.variable}`}
+      className={`dark ${archivo.variable} ${inter.variable}`}
     >
       <head>
+        <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
         <link rel="preconnect" href="https://i.ytimg.com" />
         <link rel="dns-prefetch" href="https://i.ytimg.com" />
       </head>
@@ -43,14 +56,14 @@ export default function RootLayout({
         <ThemeProvider>
           {children}
           <Toaster
-            position="bottom-right"
+            position="top-center"
             toastOptions={{
               style: {
                 background: "hsl(var(--popover))",
                 color: "hsl(var(--popover-foreground))",
                 border: "none",
-                boxShadow: "0 8px 24px -8px rgba(0, 0, 0, 0.28)",
-                borderRadius: "0.5rem",
+                boxShadow: "0 12px 32px -12px rgba(0, 0, 0, 0.45)",
+                borderRadius: "14px",
                 fontSize: "0.875rem",
               },
             }}

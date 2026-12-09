@@ -11,7 +11,7 @@ interface ThemeContextValue {
 }
 
 const ThemeContext = createContext<ThemeContextValue>({
-  theme: "light",
+  theme: "dark",
   toggleTheme: () => {},
   setTheme: () => {},
 })
@@ -19,19 +19,15 @@ const ThemeContext = createContext<ThemeContextValue>({
 const STORAGE_KEY = "ytdler-theme"
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  const [theme, setThemeState] = useState<Theme>("light")
+  const [theme, setThemeState] = useState<Theme>("dark")
 
   useEffect(() => {
     const stored = window.localStorage.getItem(STORAGE_KEY) as Theme | null
-    const preferred: Theme =
-      stored === "dark" || stored === "light"
-        ? stored
-        : window.matchMedia("(prefers-color-scheme: dark)").matches
-          ? "dark"
-          : "light"
+    const resolved: Theme =
+      stored === "light" || stored === "dark" ? stored : "dark"
 
-    setThemeState(preferred)
-    document.documentElement.classList.toggle("dark", preferred === "dark")
+    setThemeState(resolved)
+    document.documentElement.classList.toggle("dark", resolved === "dark")
   }, [])
 
   const setTheme = (next: Theme) => {

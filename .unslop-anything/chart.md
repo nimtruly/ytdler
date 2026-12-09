@@ -1,13 +1,10 @@
-# Project Chart — ytdler
+# Project Chart — YTDLER
 
-- **Stack:** Next.js 14 (App Router), React 18, TypeScript, Tailwind CSS, Radix UI (`@radix-ui/react-select`, `@radix-ui/react-label`, `@radix-ui/react-slot`) + Express.js / `yt-dlp-wrap` backend.
+- **Stack:** Next.js 14 (App Router), React 18, TypeScript, Tailwind CSS, Radix UI + Express.js / `yt-dlp-wrap` backend.
 - **Platforms:** Web (desktop and mobile).
-- **Top tasks:**
-  1. Paste a YouTube / Shorts / Music link and export video, audio, trimmed clip, HD thumbnail, or SRT/VTT captions.
-  2. Queue up to 10 YouTube URLs in Batch mode and download with shared format settings.
-- **Brand decisions:**
-  - **Typography:** `IBM Plex Sans` for UI + `IBM Plex Mono` for timecodes, video IDs, stream IDs, bitrates, and file sizes.
-  - **Surfaces:** Borderless tonal surfaces (matte warm paper in light mode, deep charcoal in dark mode). No resting box outlines on cards, panels, inputs, or buttons.
-  - **Accent:** Signal crimson (`#dc2626` light / `#ef4444` dark) reserved for the primary Download CTA, active clip timeline range, and keyboard focus rings.
-  - **Signature:** Visual `ClipTimeline` bar directly beneath the 16:9 video frame with mono timecodes and quick 30s / 1m / full clip presets.
-- **Accepted exceptions:** None.
+- **Brand decisions (aligned with IGDLER):**
+  - **Theme:** Warm monochrome only — dark mode default (`#111110` Obsidian Off-Black / `#181816` Charcoal Slate / `#f2f1ec` Warm Bone), light mode option (`#f4f3ef` Warm Paper / `#faf9f6` Alabaster Sheet / `#171715` Charcoal Ink). No accent color and no gradients.
+  - **Typography:** `Archivo` display (`font-stretch: 112%`, tight tracking) + `Inter` body (`cv11`, `ss01`, `tabular-nums`).
+  - **Surfaces:** Softly elevated `rounded-[24px]`–`rounded-[28px]` monochrome sheets without harsh resting box outlines.
+  - **Motion:** Pure CSS `--ease-out-expo` grammar (`.press`, `.result-in`, `.rise`, `.word-in`, `.turn-in`, `.pop`, error nudge).
+- **Accepted exceptions:** `Inter` is an intentional brand choice paired with `Archivo` display (from IGDLER's DESIGN.md).
