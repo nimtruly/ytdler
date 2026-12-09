@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import dynamic from "next/dynamic"
 import Link from "next/link"
 import { ArrowLeft } from "lucide-react"
@@ -16,7 +16,11 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { useDownloadHistory } from "@/hooks/useDownloadHistory"
 import { RateLimitError, VideoService } from "@/services/video.service"
 import { YOUTUBE_TOOLS, getToolBySlug } from "@/config/tools"
-import type { DownloadRequest, VideoInfo } from "@/types/video.types"
+import type {
+  DownloadJobProgress,
+  DownloadRequest,
+  VideoInfo,
+} from "@/types/video.types"
 
 const VideoPreview = dynamic(
   () =>
@@ -58,6 +62,14 @@ export function ToolPageWorkspace({ slug }: ToolPageWorkspaceProps) {
     message: string
     retryAfter: number
   } | null>(null)
+  const [jobProgress, setJobProgress] = useState<DownloadJobProgress | null>(null)
+  const sseCleanupRef = useRef<(() => void) | null>(null)
+
+  useEffect(() => {
+    return () => {
+      sseCleanupRef.current?.()
+    }
+  }, [])
 
   const handleInspect = useCallback(
     async (url: string, preset?: PreferredPreset) => {
@@ -105,33 +117,76 @@ export function ToolPageWorkspace({ slug }: ToolPageWorkspaceProps) {
     [tool.preset],
   )
 
-  const handleDownload = (request: DownloadRequest) => {
+  const handleDownload = async (request: DownloadRequest) => {
+    sseCleanupRef.current?.()
+    sseCleanupRef.current = null
     setIsDownloading(true)
-    toast.success("Download started. File will save once ready.", {
-      duration: 4000,
+    setRateLimit(null)
+    setJobProgress({
+      jobId: "pending",
+      status: "queued",
+      percent: 1,
+      stage: "Starting download job...",
     })
 
     try {
-      const downloadUrl = VideoService.getDownloadUrl(request)
-      VideoService.triggerBrowserDownload(downloadUrl)
+      const { jobId } = await VideoService.startDownloadJob(request)
+      setJobProgress({
+        jobId,
+        status: "queued",
+        percent: 2,
+        stage: "Connected. Preparing streams...",
+      })
 
-      if (videoData) {
-        addHistoryItem({
-          videoId: videoData.id,
-          url: request.url,
-          title: videoData.title,
-          author: videoData.author,
-          thumbnail: videoData.thumbnail,
-          duration: videoData.duration,
-          format: request.format || "video",
-          quality: request.quality || "best",
-          container: request.container || request.audioFormat,
+      sseCleanupRef.current = VideoService.subscribeJobProgress(
+        jobId,
+        (progress) => {
+          setJobProgress(progress)
+
+          if (progress.status === "ready" && progress.downloadUrl) {
+            setIsDownloading(false)
+            const fileUrl = VideoService.getJobFileUrl(progress.downloadUrl)
+            VideoService.triggerBrowserDownload(fileUrl, progress.filename)
+            toast.success("File ready! Saving to your device.", {
+              duration: 4500,
+            })
+
+            if (videoData) {
+              addHistoryItem({
+                videoId: videoData.id,
+                url: request.url,
+                title: videoData.title,
+                author: videoData.author,
+                thumbnail: videoData.thumbnail,
+                duration: videoData.duration,
+                format: request.format || "video",
+                quality: request.quality || "best",
+                container: request.container || request.audioFormat,
+              })
+            }
+          } else if (progress.status === "error") {
+            setIsDownloading(false)
+            toast.error(progress.error || "Download failed. Please try again.")
+          }
+        },
+        () => {
+          setIsDownloading(false)
+        },
+      )
+    } catch (error) {
+      setIsDownloading(false)
+      setJobProgress(null)
+      if (error instanceof RateLimitError) {
+        setRateLimit({
+          message: error.message,
+          retryAfter: error.retryAfterSeconds,
         })
+        toast.error(error.message)
+      } else {
+        toast.error(
+          error instanceof Error ? error.message : "Failed to start download.",
+        )
       }
-    } catch {
-      toast.error("Failed to start download.")
-    } finally {
-      setTimeout(() => setIsDownloading(false), 800)
     }
   }
 
@@ -183,6 +238,10 @@ export function ToolPageWorkspace({ slug }: ToolPageWorkspaceProps) {
               variant="ghost"
               size="sm"
               onClick={() => {
+                sseCleanupRef.current?.()
+                sseCleanupRef.current = null
+                setJobProgress(null)
+                setIsDownloading(false)
                 setVideoData(null)
                 setVideoUrl("")
               }}
@@ -225,6 +284,8 @@ export function ToolPageWorkspace({ slug }: ToolPageWorkspaceProps) {
                   }}
                   onDownload={handleDownload}
                   isDownloading={isDownloading}
+                  jobProgress={jobProgress}
+                  onDismissProgress={() => setJobProgress(null)}
                 />
               </div>
             </div>
