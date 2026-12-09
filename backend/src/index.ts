@@ -3,6 +3,7 @@ import cors from "cors";
 import dotenv from "dotenv";
 import videoRoutes from "./routes/video.routes";
 import { securityHeaders } from "./middleware/securityHeaders";
+import { jsonCompressionMiddleware } from "./middleware/compression";
 import path from "path";
 import fs from "fs";
 
@@ -33,8 +34,9 @@ if (!fs.existsSync(downloadsDir)) {
   fs.mkdirSync(downloadsDir, { recursive: true });
 }
 
-// Security headers
+// Security headers & JSON compression
 app.use(securityHeaders);
+app.use(jsonCompressionMiddleware);
 
 // Configure CORS (comma-separated CORS_ORIGIN in production, permissive by default)
 const allowedOrigins = process.env.CORS_ORIGIN
@@ -59,6 +61,7 @@ app.use(express.urlencoded({ extended: true, limit: "64kb" }));
 
 // Health check for hosting platforms (Render, Railway, Docker, etc.)
 app.get("/health", (_req: Request, res: Response) => {
+  res.setHeader("Cache-Control", "no-store");
   res.json({
     status: "ok",
     uptime: Math.floor(process.uptime()),
@@ -67,8 +70,9 @@ app.get("/health", (_req: Request, res: Response) => {
 
 // Routes
 app.get("/", (_req: Request, res: Response) => {
+  res.setHeader("Cache-Control", "public, max-age=3600");
   res.json({
-    message: "YouTube Downloader API",
+    message: "Online Video Downloader API",
     version: "1.0.0",
     endpoints: {
       health: "GET /health",
