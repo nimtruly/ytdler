@@ -63,44 +63,74 @@ export function ClipTimeline({
       </div>
 
       {trimEnabled && (
-        <div className="grid grid-cols-2 gap-3 pt-1">
-          <label className="space-y-1">
-            <span className="block font-mono text-[11px] text-muted-foreground">
-              In ({formatTimecode(clampedStart)})
-            </span>
-            <input
-              type="range"
-              min={0}
-              max={Math.max(0, safeDuration - 1)}
-              value={clampedStart}
-              onChange={(e) => {
-                const nextStart = Number(e.target.value)
-                const nextEnd = Math.max(nextStart + 1, clampedEnd)
-                onChangeRange(nextStart, Math.min(nextEnd, safeDuration))
-              }}
-              aria-label="Clip start time"
-              className="h-1.5 w-full cursor-pointer accent-primary"
-            />
-          </label>
+        <div className="space-y-2.5 pt-1">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {safeDuration > 30 && (
+              <button
+                type="button"
+                onClick={() => onChangeRange(0, 30)}
+                className="rounded-md bg-card px-2 py-1 font-mono text-[11px] text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                First 30s
+              </button>
+            )}
+            {safeDuration > 60 && (
+              <button
+                type="button"
+                onClick={() => onChangeRange(0, 60)}
+                className="rounded-md bg-card px-2 py-1 font-mono text-[11px] text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                First 1m
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => onChangeRange(0, safeDuration)}
+              className="rounded-md bg-card px-2 py-1 font-mono text-[11px] text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              Reset full
+            </button>
+          </div>
 
-          <label className="space-y-1">
-            <span className="block font-mono text-[11px] text-muted-foreground">
-              Out ({formatTimecode(clampedEnd)})
-            </span>
-            <input
-              type="range"
-              min={1}
-              max={safeDuration}
-              value={clampedEnd}
-              onChange={(e) => {
-                const nextEnd = Number(e.target.value)
-                const nextStart = Math.min(clampedStart, nextEnd - 1)
-                onChangeRange(Math.max(0, nextStart), nextEnd)
-              }}
-              aria-label="Clip end time"
-              className="h-1.5 w-full cursor-pointer accent-primary"
-            />
-          </label>
+          <div className="grid grid-cols-2 gap-3">
+            <label className="space-y-1">
+              <span className="block font-mono text-[11px] text-muted-foreground">
+                In ({formatTimecode(clampedStart)})
+              </span>
+              <input
+                type="range"
+                min={0}
+                max={Math.max(0, safeDuration - 1)}
+                value={clampedStart}
+                onChange={(e) => {
+                  const nextStart = Number(e.target.value)
+                  const nextEnd = Math.max(nextStart + 1, clampedEnd)
+                  onChangeRange(nextStart, Math.min(nextEnd, safeDuration))
+                }}
+                aria-label="Clip start time"
+                className="h-1.5 w-full cursor-pointer accent-primary"
+              />
+            </label>
+
+            <label className="space-y-1">
+              <span className="block font-mono text-[11px] text-muted-foreground">
+                Out ({formatTimecode(clampedEnd)})
+              </span>
+              <input
+                type="range"
+                min={1}
+                max={safeDuration}
+                value={clampedEnd}
+                onChange={(e) => {
+                  const nextEnd = Number(e.target.value)
+                  const nextStart = Math.min(clampedStart, nextEnd - 1)
+                  onChangeRange(Math.max(0, nextStart), nextEnd)
+                }}
+                aria-label="Clip end time"
+                className="h-1.5 w-full cursor-pointer accent-primary"
+              />
+            </label>
+          </div>
         </div>
       )}
     </div>
