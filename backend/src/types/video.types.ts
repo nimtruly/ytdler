@@ -1,7 +1,7 @@
 export interface SubtitleTrack {
   lang: string;
   name: string;
-  isAuto: boolean;
+  isAuto?: boolean;
 }
 
 export interface VideoInfo {

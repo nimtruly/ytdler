@@ -1,4 +1,5 @@
 import { Request, Response } from "express";
+import crypto from "crypto";
 import path from "path";
 import fs from "fs";
 import fsp from "fs/promises";
@@ -13,6 +14,25 @@ const brotliAsync = promisify(zlib.brotliCompress);
 const STREAM_HIGH_WATER_MARK = 1024 * 1024; // 1 MB chunks for faster streaming
 const MAX_URL_LENGTH = 500;
 const isProd = process.env.NODE_ENV === "production";
+const ENCODED_INFO_CACHE_MAX = 100;
+const ENCODED_INFO_TTL_MS = 5 * 60 * 1000;
+const THUMB_CACHE_MAX = 30;
+const THUMB_CACHE_TTL_MS = 15 * 60 * 1000;
+
+interface EncodedInfoEntry {
+  json: Buffer;
+  br: Buffer;
+  gz: Buffer;
+  etag: string;
+  expiresAt: number;
+}
+
+interface CachedThumbEntry {
+  buffer: Buffer;
+  etag: string;
+  contentType: string;
+  expiresAt: number;
+}
 
 function sanitizeErrorDetails(error: unknown): string | undefined {
   if (isProd) return undefined;
@@ -45,6 +65,8 @@ function buildContentDisposition(filename: string): string {
 
 export class VideoController {
   private youtubeService: YouTubeService;
+  private encodedInfoCache = new Map<string, EncodedInfoEntry>();
+  private thumbCache = new Map<string, CachedThumbEntry>();
 
   constructor() {
     this.youtubeService = new YouTubeService();
@@ -114,6 +136,7 @@ export class VideoController {
     res: Response,
     filePath: string,
     filename: string,
+    jobId?: string,
   ): Promise<void> {
     const stat = await fsp.stat(filePath).catch(() => null);
     if (!stat || !stat.isFile()) {
@@ -128,6 +151,19 @@ export class VideoController {
     res.setHeader("Content-Type", contentType);
     res.setHeader("Accept-Ranges", "bytes");
     res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Cache-Control", "private, max-age=900, immutable");
+    if (jobId) {
+      const etag = `"${jobId}-${totalSize}"`;
+      res.setHeader("ETag", etag);
+      if (
+        !req.headers.range &&
+        typeof req.headers["if-none-match"] === "string" &&
+        req.headers["if-none-match"].includes(etag)
+      ) {
+        res.status(304).end();
+        return;
+      }
+    }
 
     const rangeHeader = req.headers.range;
     let start = 0;
@@ -230,45 +266,75 @@ export class VideoController {
       }
 
       const videoInfo = await this.youtubeService.getVideoInfo(url);
-      const etag = `W/"${videoInfo.id}-${videoInfo.formats.length}-${videoInfo.duration || 0}"`;
-      res.setHeader("Cache-Control", "private, max-age=180");
+      const cacheKey = videoInfo.id || url;
+      const now = Date.now();
+      let encoded = this.encodedInfoCache.get(cacheKey);
+      if (!encoded || now > encoded.expiresAt) {
+        const json = Buffer.from(JSON.stringify(videoInfo));
+        const [br, gz] = await Promise.all([
+          brotliAsync(json, {
+            params: {
+              [zlib.constants.BROTLI_PARAM_QUALITY]: 11,
+              [zlib.constants.BROTLI_PARAM_MODE]:
+                zlib.constants.BROTLI_MODE_TEXT,
+            },
+          }),
+          gzipAsync(json, { level: 9 }),
+        ]);
+        const hash = crypto
+          .createHash("sha256")
+          .update(json)
+          .digest("base64url")
+          .slice(0, 12);
+        encoded = {
+          json,
+          br,
+          gz,
+          etag: `W/"${hash}"`,
+          expiresAt: now + ENCODED_INFO_TTL_MS,
+        };
+        if (this.encodedInfoCache.size >= ENCODED_INFO_CACHE_MAX) {
+          const oldest = this.encodedInfoCache.keys().next().value;
+          if (oldest) this.encodedInfoCache.delete(oldest);
+        }
+        this.encodedInfoCache.set(cacheKey, encoded);
+      }
+
+      res.setHeader(
+        "Cache-Control",
+        "public, max-age=300, stale-while-revalidate=60",
+      );
       res.setHeader("Vary", "Accept-Encoding");
-      res.setHeader("ETag", etag);
+      res.setHeader("ETag", encoded.etag);
 
       const ifNoneMatch = req.headers["if-none-match"];
-      if (typeof ifNoneMatch === "string" && ifNoneMatch.includes(etag)) {
+      if (
+        typeof ifNoneMatch === "string" &&
+        ifNoneMatch.includes(encoded.etag)
+      ) {
         res.status(304).end();
         return;
       }
 
       const acceptEncoding = String(req.headers["accept-encoding"] || "");
-      const jsonPayload = Buffer.from(JSON.stringify(videoInfo));
-      if (jsonPayload.byteLength > 1024) {
+      res.setHeader("Content-Type", "application/json; charset=utf-8");
+      if (encoded.json.byteLength >= 512) {
         if (acceptEncoding.includes("br")) {
-          const compressed = await brotliAsync(jsonPayload, {
-            params: {
-              [zlib.constants.BROTLI_PARAM_QUALITY]: 4,
-              [zlib.constants.BROTLI_PARAM_MODE]:
-                zlib.constants.BROTLI_MODE_TEXT,
-            },
-          });
           res.setHeader("Content-Encoding", "br");
-          res.setHeader("Content-Type", "application/json; charset=utf-8");
-          res.setHeader("Content-Length", compressed.byteLength);
-          res.end(compressed);
+          res.setHeader("Content-Length", encoded.br.byteLength);
+          res.end(encoded.br);
           return;
         }
         if (acceptEncoding.includes("gzip")) {
-          const compressed = await gzipAsync(jsonPayload, { level: 6 });
           res.setHeader("Content-Encoding", "gzip");
-          res.setHeader("Content-Type", "application/json; charset=utf-8");
-          res.setHeader("Content-Length", compressed.byteLength);
-          res.end(compressed);
+          res.setHeader("Content-Length", encoded.gz.byteLength);
+          res.end(encoded.gz);
           return;
         }
       }
 
-      res.json(videoInfo);
+      res.setHeader("Content-Length", encoded.json.byteLength);
+      res.end(encoded.json);
     } catch (error) {
       console.error("Error fetching video info:", error);
       res.status(500).json({
@@ -377,7 +443,52 @@ export class VideoController {
 
       const { filePath, filename } =
         await this.youtubeService.downloadSubtitles(url, lang, subFormat);
-      await this.streamAndCleanupFile(res, filePath, filename);
+      const rawBuf = await fsp.readFile(filePath);
+      void fsp.unlink(filePath).catch(() => {});
+
+      const ext = path.extname(filename).toLowerCase();
+      const contentType = MIME_TYPES[ext] || "text/plain; charset=utf-8";
+      const etag = `W/"${crypto.createHash("sha256").update(rawBuf).digest("base64url").slice(0, 12)}"`;
+
+      res.setHeader("Content-Disposition", buildContentDisposition(filename));
+      res.setHeader("Content-Type", contentType);
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.setHeader("Cache-Control", "public, max-age=3600");
+      res.setHeader("Vary", "Accept-Encoding");
+      res.setHeader("ETag", etag);
+
+      const ifNoneMatch = req.headers["if-none-match"];
+      if (typeof ifNoneMatch === "string" && ifNoneMatch.includes(etag)) {
+        res.status(304).end();
+        return;
+      }
+
+      const acceptEncoding = String(req.headers["accept-encoding"] || "");
+      if (rawBuf.byteLength >= 512) {
+        if (acceptEncoding.includes("br")) {
+          const compressed = await brotliAsync(rawBuf, {
+            params: {
+              [zlib.constants.BROTLI_PARAM_QUALITY]: 7,
+              [zlib.constants.BROTLI_PARAM_MODE]:
+                zlib.constants.BROTLI_MODE_TEXT,
+            },
+          });
+          res.setHeader("Content-Encoding", "br");
+          res.setHeader("Content-Length", compressed.byteLength);
+          res.end(compressed);
+          return;
+        }
+        if (acceptEncoding.includes("gzip")) {
+          const compressed = await gzipAsync(rawBuf, { level: 6 });
+          res.setHeader("Content-Encoding", "gzip");
+          res.setHeader("Content-Length", compressed.byteLength);
+          res.end(compressed);
+          return;
+        }
+      }
+
+      res.setHeader("Content-Length", rawBuf.byteLength);
+      res.end(rawBuf);
     } catch (error) {
       console.error("Error downloading subtitles:", error);
       if (!res.headersSent) {
@@ -405,36 +516,62 @@ export class VideoController {
         return;
       }
 
-      const candidates = [
-        `https://i.ytimg.com/vi/${videoId}/maxresdefault.jpg`,
-        `https://i.ytimg.com/vi/${videoId}/sddefault.jpg`,
-        `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
-      ];
+      const now = Date.now();
+      let cached = this.thumbCache.get(videoId);
+      if (!cached || now > cached.expiresAt) {
+        const candidates = [
+          `https://i.ytimg.com/vi/${videoId}/maxresdefault.jpg`,
+          `https://i.ytimg.com/vi/${videoId}/sddefault.jpg`,
+          `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+        ];
 
-      let imgResponse: globalThis.Response | null = null;
-      for (const candidate of candidates) {
-        const resp = await fetch(candidate, {
-          signal: AbortSignal.timeout(10_000),
-        });
-        const contentType = resp.headers.get("content-type") || "";
-        if (resp.ok && contentType.startsWith("image/")) {
-          imgResponse = resp;
-          break;
+        let imgResponse: globalThis.Response | null = null;
+        for (const candidate of candidates) {
+          const resp = await fetch(candidate, {
+            signal: AbortSignal.timeout(10_000),
+          });
+          const contentType = resp.headers.get("content-type") || "";
+          if (resp.ok && contentType.startsWith("image/")) {
+            imgResponse = resp;
+            break;
+          }
+          await resp.body?.cancel().catch(() => {});
         }
+
+        if (!imgResponse) {
+          res.status(404).json({ error: "Thumbnail not found" } as ErrorResponse);
+          return;
+        }
+
+        const buffer = Buffer.from(await imgResponse.arrayBuffer());
+        const etag = `"${crypto.createHash("sha256").update(buffer).digest("base64url").slice(0, 12)}"`;
+        cached = {
+          buffer,
+          etag,
+          contentType: imgResponse.headers.get("content-type") || "image/jpeg",
+          expiresAt: now + THUMB_CACHE_TTL_MS,
+        };
+        if (this.thumbCache.size >= THUMB_CACHE_MAX) {
+          const oldest = this.thumbCache.keys().next().value;
+          if (oldest) this.thumbCache.delete(oldest);
+        }
+        this.thumbCache.set(videoId, cached);
       }
 
-      if (!imgResponse) {
-        res.status(404).json({ error: "Thumbnail not found" } as ErrorResponse);
+      const filename = `video-${videoId}-thumbnail.jpg`;
+      res.setHeader("Content-Disposition", buildContentDisposition(filename));
+      res.setHeader("Content-Type", cached.contentType);
+      res.setHeader("Cache-Control", "public, max-age=86400");
+      res.setHeader("ETag", cached.etag);
+
+      const ifNoneMatch = req.headers["if-none-match"];
+      if (typeof ifNoneMatch === "string" && ifNoneMatch.includes(cached.etag)) {
+        res.status(304).end();
         return;
       }
 
-      const buffer = Buffer.from(await imgResponse.arrayBuffer());
-      const filename = `youtube-${videoId}-thumbnail.jpg`;
-      res.setHeader("Content-Disposition", buildContentDisposition(filename));
-      res.setHeader("Content-Type", "image/jpeg");
-      res.setHeader("Content-Length", buffer.byteLength);
-      res.setHeader("Cache-Control", "public, max-age=86400");
-      res.end(buffer);
+      res.setHeader("Content-Length", cached.buffer.byteLength);
+      res.end(cached.buffer);
     } catch (error) {
       console.error("Error downloading thumbnail:", error);
       if (!res.headersSent) {
@@ -548,7 +685,13 @@ export class VideoController {
         return;
       }
 
-      await this.streamRetainedFile(req, res, job.filePath, job.state.filename);
+      await this.streamRetainedFile(
+        req,
+        res,
+        job.filePath,
+        job.state.filename,
+        jobId,
+      );
     } catch (error) {
       console.error("Error serving job file:", error);
       if (!res.headersSent) {
