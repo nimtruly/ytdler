@@ -117,6 +117,14 @@ export function VideoPreview({
               <span className="font-mono text-xs tabular-nums">{formattedDate}</span>
             </>
           )}
+          {video.id && (
+            <>
+              <span aria-hidden="true">·</span>
+              <span className="font-mono text-xs text-muted-foreground">
+                {video.id}
+              </span>
+            </>
+          )}
         </p>
 
         <div className="flex flex-wrap items-center gap-2 pt-1">
