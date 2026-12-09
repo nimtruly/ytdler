@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react"
 import { motion } from "framer-motion"
-import { Download, FileAudio, FileVideo } from "lucide-react"
+import { Download, FileAudio, FileVideo, Scissors } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
   Select,
@@ -70,6 +70,34 @@ function formatBytes(bytes?: number): string | null {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
+function formatSecondsToStamp(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds <= 0) return "00:00"
+  const s = Math.floor(seconds)
+  const hrs = Math.floor(s / 3600)
+  const mins = Math.floor((s % 3600) / 60)
+  const secs = s % 60
+  const pad = (n: number) => n.toString().padStart(2, "0")
+  return hrs > 0
+    ? `${pad(hrs)}:${pad(mins)}:${pad(secs)}`
+    : `${pad(mins)}:${pad(secs)}`
+}
+
+function parseStampToSeconds(stamp: string): number | null {
+  const trimmed = stamp.trim()
+  if (!trimmed) return null
+  if (/^\d+$/.test(trimmed)) return parseInt(trimmed, 10)
+  const parts = trimmed.split(":")
+  if (parts.length < 2 || parts.length > 3) return null
+  if (!parts.every((p) => /^\d+$/.test(p))) return null
+  const nums = parts.map((p) => parseInt(p, 10))
+  if (parts.length === 2) {
+    const [m, s] = nums
+    return s < 60 ? m * 60 + s : null
+  }
+  const [h, m, s] = nums
+  return m < 60 && s < 60 ? h * 3600 + m * 60 + s : null
+}
+
 export function DownloadPanel({
   videoUrl,
   videoData,
@@ -80,6 +108,12 @@ export function DownloadPanel({
   const [quality, setQuality] = useState("best")
   const [videoContainer, setVideoContainer] = useState<string>("mp4")
   const [audioFormat, setAudioFormat] = useState<string>("mp3")
+  const [trimEnabled, setTrimEnabled] = useState(false)
+  const [startTime, setStartTime] = useState("00:00")
+  const [endTime, setEndTime] = useState(() =>
+    videoData?.duration ? formatSecondsToStamp(videoData.duration) : "",
+  )
+  const [trimError, setTrimError] = useState<string | null>(null)
 
   const { maxHeight, availableQualities, sizeByHeight, bestAudioSize } =
     useMemo(() => {
@@ -132,6 +166,20 @@ export function DownloadPanel({
   }, [format, quality, maxHeight, sizeByHeight, bestAudioSize])
 
   const handleDownload = () => {
+    setTrimError(null)
+    if (trimEnabled) {
+      const startSec = parseStampToSeconds(startTime)
+      const endSec = parseStampToSeconds(endTime)
+      if (startSec === null || endSec === null) {
+        setTrimError("Use MM:SS or HH:MM:SS format for clip start and end.")
+        return
+      }
+      if (endSec <= startSec) {
+        setTrimError("Clip end time must be after start time.")
+        return
+      }
+    }
+
     let suffix: string
     if (format === "audio") {
       suffix = `(${quality || "320kbps"})`
@@ -147,6 +195,8 @@ export function DownloadPanel({
       quality,
       container: format === "video" ? videoContainer : undefined,
       audioFormat: format === "audio" ? audioFormat : undefined,
+      startTime: trimEnabled ? startTime.trim() : undefined,
+      endTime: trimEnabled ? endTime.trim() : undefined,
       suffix,
     })
   }
@@ -298,6 +348,90 @@ export function DownloadPanel({
               },
             )}
           </div>
+        </div>
+        {/* Clip Trimmer */}
+        <div className="rounded-xl border border-border bg-secondary/35 p-3.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Scissors className="h-4 w-4 text-primary" aria-hidden="true" />
+              <span className="text-sm font-semibold text-foreground">
+                Trim Clip Range
+              </span>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={trimEnabled}
+              onClick={() => {
+                setTrimEnabled((v) => !v)
+                setTrimError(null)
+              }}
+              className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                trimEnabled ? "bg-primary" : "bg-input"
+              }`}
+            >
+              <span className="sr-only">Enable clip trimming</span>
+              <span
+                className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                  trimEnabled ? "translate-x-6" : "translate-x-1"
+                }`}
+              />
+            </button>
+          </div>
+
+          {trimEnabled && (
+            <div className="mt-3 space-y-2.5">
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <Label
+                    htmlFor="clip-start-time"
+                    className="text-xs font-medium text-muted-foreground"
+                  >
+                    Start (MM:SS)
+                  </Label>
+                  <input
+                    id="clip-start-time"
+                    type="text"
+                    value={startTime}
+                    onChange={(e) => {
+                      setStartTime(e.target.value)
+                      setTrimError(null)
+                    }}
+                    placeholder="00:00"
+                    className="h-9 w-full rounded-lg border border-input bg-background px-3 text-sm tabular-nums text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label
+                    htmlFor="clip-end-time"
+                    className="text-xs font-medium text-muted-foreground"
+                  >
+                    End (MM:SS)
+                  </Label>
+                  <input
+                    id="clip-end-time"
+                    type="text"
+                    value={endTime}
+                    onChange={(e) => {
+                      setEndTime(e.target.value)
+                      setTrimError(null)
+                    }}
+                    placeholder={
+                      videoData?.duration
+                        ? formatSecondsToStamp(videoData.duration)
+                        : "01:30"
+                    }
+                    className="h-9 w-full rounded-lg border border-input bg-background px-3 text-sm tabular-nums text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  />
+                </div>
+              </div>
+              {trimError && (
+                <p role="alert" className="text-xs font-medium text-destructive">
+                  {trimError}
+                </p>
+              )}
+            </div>
+          )}
         </div>
       </div>
 
