@@ -5,7 +5,10 @@ import dynamic from "next/dynamic"
 import { ArrowLeft } from "lucide-react"
 import { toast } from "react-hot-toast"
 import { AppHeader, type WorkspaceMode } from "@/components/features/AppHeader"
-import { HeroSection } from "@/components/features/HeroSection"
+import {
+  HeroSection,
+  type PreferredPreset,
+} from "@/components/features/HeroSection"
 import { RecentHistory } from "@/components/features/RecentHistory"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -23,16 +26,16 @@ const loadBatchQueue = () =>
   import("@/components/features/BatchQueue").then((m) => m.BatchQueue)
 
 const VideoPreview = dynamic(loadVideoPreview, {
-  loading: () => <Skeleton className="h-[380px] w-full rounded-xl" />,
+  loading: () => <Skeleton className="h-[380px] w-full rounded-[26px]" />,
 })
 
 const DownloadPanel = dynamic(loadDownloadPanel, {
-  loading: () => <Skeleton className="h-[380px] w-full rounded-xl" />,
+  loading: () => <Skeleton className="h-[380px] w-full rounded-[26px]" />,
 })
 
 const FormatsTable = dynamic(loadFormatsTable)
 const BatchQueue = dynamic(loadBatchQueue, {
-  loading: () => <Skeleton className="h-[320px] w-full rounded-xl" />,
+  loading: () => <Skeleton className="h-[320px] w-full rounded-[26px]" />,
 })
 
 function updateBrowserUrl(params: { v?: string | null; mode?: WorkspaceMode }) {
@@ -59,13 +62,13 @@ export default function Home() {
   const [mode, setMode] = useState<WorkspaceMode>("single")
   const [videoUrl, setVideoUrl] = useState("")
   const [videoData, setVideoData] = useState<VideoInfo | null>(null)
+  const [initialFormat, setInitialFormat] = useState<"video" | "audio">("video")
   const [isLoading, setIsLoading] = useState(false)
   const [isDownloading, setIsDownloading] = useState(false)
   const [step, setStep] = useState<"hero" | "result">("hero")
   const [isHistoryOpen, setIsHistoryOpen] = useState(false)
   const [statusMessage, setStatusMessage] = useState("")
 
-  // Shared clip trim state synced between VideoPreview timeline and DownloadPanel
   const [trimEnabled, setTrimEnabled] = useState(false)
   const [clipStartSec, setClipStartSec] = useState(0)
   const [clipEndSec, setClipEndSec] = useState(0)
@@ -80,18 +83,30 @@ export default function Home() {
   }, [])
 
   const applyLoadedVideo = useCallback(
-    (url: string, data: VideoInfo, syncUrl: boolean) => {
+    (
+      url: string,
+      data: VideoInfo,
+      syncUrl: boolean,
+      preset?: PreferredPreset,
+    ) => {
       setVideoData(data)
       setVideoUrl(url)
       setMode("single")
       setStep("result")
       setIsHistoryOpen(false)
-      setTrimEnabled(false)
+      setInitialFormat(preset === "audio" ? "audio" : "video")
+      setTrimEnabled(preset === "clip")
       setClipStartSec(0)
       setClipEndSec(Math.max(1, Math.floor(data.duration || 0)))
       setStatusMessage(`Loaded ${data.title}`)
       if (syncUrl && data.id) {
         updateBrowserUrl({ v: data.id, mode: "single" })
+      }
+      if (preset === "thumbnail") {
+        VideoService.triggerBrowserDownload(
+          VideoService.getThumbnailDownloadUrl(url),
+        )
+        toast.success("Downloading HD thumbnail...")
       }
     },
     [],
@@ -109,7 +124,11 @@ export default function Home() {
   }, [])
 
   const fetchVideoInfo = useCallback(
-    async (url: string, syncUrl: boolean = true) => {
+    async (
+      url: string,
+      syncUrl: boolean = true,
+      preset?: PreferredPreset,
+    ) => {
       const trimmedUrl = url.trim()
       prefetchResultChunks()
       setIsLoading(true)
@@ -118,9 +137,11 @@ export default function Home() {
 
       try {
         const data = await VideoService.getVideoInfo(trimmedUrl)
-        applyLoadedVideo(trimmedUrl, data, syncUrl)
+        applyLoadedVideo(trimmedUrl, data, syncUrl, preset)
         toast.dismiss(loadingToast)
-        toast.success("Video ready")
+        if (preset !== "thumbnail") {
+          toast.success("Video ready")
+        }
       } catch (error) {
         toast.dismiss(loadingToast)
         const message =
@@ -137,7 +158,6 @@ export default function Home() {
     [applyLoadedVideo, prefetchResultChunks],
   )
 
-  // Restore state from URL query params on mount & browser Back/Forward
   useEffect(() => {
     const syncFromLocation = () => {
       const params = new URLSearchParams(window.location.search)
@@ -248,8 +268,10 @@ export default function Home() {
     })
   }
 
+  const currentYear = new Date().getFullYear()
+
   return (
-    <div className="flex min-h-screen flex-col bg-background text-foreground">
+    <div className="flex min-h-dvh flex-col bg-background text-foreground">
       <a href="#main-content" className="skip-link">
         Skip to main content
       </a>
@@ -280,7 +302,7 @@ export default function Home() {
 
       <main
         id="main-content"
-        className="mx-auto w-full max-w-5xl flex-1 px-4 py-6 sm:px-6 md:py-8"
+        className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 md:py-8"
       >
         <div role="status" aria-live="polite" className="sr-only">
           {statusMessage}
@@ -305,7 +327,9 @@ export default function Home() {
         ) : step === "hero" || !videoData ? (
           <>
             <HeroSection
-              onVideoUrlSubmit={(url) => void fetchVideoInfo(url, true)}
+              onVideoUrlSubmit={(url, preset) =>
+                void fetchVideoInfo(url, true, preset)
+              }
               onPrefetch={prefetchResultChunks}
               isLoading={isLoading}
             />
@@ -321,27 +345,27 @@ export default function Home() {
             )}
           </>
         ) : (
-          <div className="space-y-6">
+          <div className="result-in space-y-6">
             <div className="flex items-center justify-between gap-2">
               <Button
                 type="button"
                 variant="ghost"
                 size="sm"
                 onClick={() => handleBack(true)}
-                className="group -ml-2 h-9 px-2 text-muted-foreground hover:text-foreground"
+                className="group -ml-2 h-9 px-2.5 text-muted-foreground hover:text-foreground"
               >
                 <ArrowLeft
                   className="mr-1.5 h-4 w-4 transition-transform group-hover:-translate-x-0.5"
                   aria-hidden="true"
                 />
-                New URL
+                New link
               </Button>
-              <span className="hidden font-mono text-[11px] text-muted-foreground sm:inline">
-                Esc to close
+              <span className="hidden text-xs text-muted-foreground sm:inline">
+                Esc to return
               </span>
             </div>
 
-            <div className="grid gap-8 lg:grid-cols-12">
+            <div className="grid gap-6 lg:grid-cols-12">
               <div className="lg:col-span-7">
                 <VideoPreview
                   video={videoData}
@@ -357,9 +381,10 @@ export default function Home() {
               </div>
               <div className="lg:col-span-5">
                 <DownloadPanel
-                  key={videoData.id || "panel"}
+                  key={`${videoData.id || "panel"}-${initialFormat}`}
                   videoUrl={videoUrl}
                   videoData={videoData}
+                  initialFormat={initialFormat}
                   trimEnabled={trimEnabled}
                   startSec={clipStartSec}
                   endSec={clipEndSec}
@@ -384,10 +409,19 @@ export default function Home() {
         )}
       </main>
 
-      <footer className="py-6">
-        <div className="mx-auto flex max-w-5xl flex-col items-center justify-between gap-2 px-4 text-xs text-muted-foreground sm:flex-row sm:px-6">
-          <p className="font-mono">ytdler</p>
-          <p>Download only media you have permission to save.</p>
+      <footer className="mt-12 w-full bg-card/60 py-10">
+        <div className="mx-auto flex max-w-6xl flex-col gap-4 px-4 text-[13px] text-muted-foreground sm:px-6">
+          <div className="flex flex-col items-center justify-between gap-3 sm:flex-row">
+            <span translate="no" className="font-display text-sm font-bold text-foreground">
+              YTDLER
+            </span>
+            <p className="text-xs">
+              © {currentYear} <span translate="no">YTDLER</span>. All rights reserved.
+            </p>
+          </div>
+          <p className="text-center text-xs leading-relaxed sm:text-left">
+            Disclaimer: YTDLER is an independent utility and is not affiliated with, endorsed by, or sponsored by YouTube or Google LLC. Users are solely responsible for respecting intellectual property rights and ensuring they have permission before downloading content.
+          </p>
         </div>
       </footer>
     </div>
