@@ -23,7 +23,7 @@ export const MEDIA_TOOLS: ToolDefinition[] = [
     headlinePrefix: "Online Video",
     headlineHighlight: "Downloader",
     description:
-      "Save public videos in 1080p, 1440p, 4K, or 8K with muxed audio and custom bitrate controls in MP4, MKV, or WebM.",
+      "Save public videos in 1080p, 1440p, 4K, or 8K with Video + Audio and custom bitrate controls in MP4, MKV, or WebM.",
     steps: [
       {
         title: "Paste a public video link",
@@ -45,7 +45,7 @@ export const MEDIA_TOOLS: ToolDefinition[] = [
       },
       {
         q: "Do high-resolution downloads include audio?",
-        a: "Yes. YTDLER automatically muxes the chosen video and audio streams into a single ready-to-play file.",
+        a: "Yes. YTDLER automatically combines the chosen video and audio streams into a single ready-to-play file.",
       },
     ],
   },

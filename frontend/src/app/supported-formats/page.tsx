@@ -13,7 +13,7 @@ const FORMAT_GROUPS = [
     title: "Video Containers",
     items: [
       { name: "MP4 (.mp4)", detail: "Universal playback across iOS, macOS, Windows, Android, and editors. Up to 8K." },
-      { name: "MKV (.mkv)", detail: "Lossless stream muxing for highest-bitrate VP9/AV1 video + Opus audio without re-encoding." },
+      { name: "MKV (.mkv)", detail: "Lossless Video + Audio packaging for highest-bitrate VP9/AV1 video + Opus audio without re-encoding." },
       { name: "WebM (.webm)", detail: "Native web video container optimized for VP9 and AV1 streams." },
     ],
   },

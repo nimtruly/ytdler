@@ -38,7 +38,7 @@ export default function AboutPage() {
             </h2>
             <p>
               YTDLER inspects every stream exposed by YouTube, downloads video
-              and audio fragments in parallel, and muxes or converts them into
+              and audio streams in parallel, and combines or converts them into
               your chosen format while streaming real-time percentage, speed,
               and ETA updates directly to your browser.
             </p>

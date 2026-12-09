@@ -60,7 +60,7 @@ export default function PrivacyPage() {
               3. Temporary File Retention &amp; Deletion
             </h2>
             <p>
-              When YTDLER downloads and muxes video, audio, or clip segments,
+              When YTDLER downloads and prepares video, audio, or clip segments,
               the temporary file is stored under a randomized job ID on the
               server for at most 10 minutes so your browser can save it (and
               retry if needed). Expired files and any failed partial transfers

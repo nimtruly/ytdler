@@ -425,10 +425,10 @@ export function DownloadPanel({
     const baseTitle = videoData?.title || "video"
     const tag =
       stream.kind === "muxed"
-        ? `${stream.resolution} muxed`
+        ? `${stream.resolution} Video+Audio`
         : stream.kind === "video-only"
-          ? `${stream.resolution} video-only`
-          : `${stream.bitrateKbps ? `${stream.bitrateKbps}kbps ` : ""}audio-only`
+          ? `${stream.resolution} Video only`
+          : `${stream.bitrateKbps ? `${stream.bitrateKbps}kbps ` : ""}Audio only`
 
     if (isBackendOffline && videoData?.id) {
       const dlUrl = VideoService.getServerlessDownloadUrl(
@@ -483,12 +483,10 @@ export function DownloadPanel({
       >
         <div>
           <span className="text-sm font-medium text-foreground">
-            {isBackendOffline
-              ? "Serverless direct downloads"
-              : "Direct & unmuxed formats"}
+            {isBackendOffline ? "Direct downloads" : "Direct formats"}
           </span>
           <p className="mt-0.5 text-[11px] text-muted-foreground">
-            360p muxed (with audio), video-only (no audio), and audio-only streams
+            360p Video + Audio, Video only (no audio), and Audio only streams
           </p>
         </div>
         {!isBackendOffline && (
@@ -507,7 +505,7 @@ export function DownloadPanel({
             const size = formatBytes(stream.filesize)
             const kindLabel =
               stream.kind === "muxed"
-                ? "Muxed · Video + Audio"
+                ? "Video + Audio"
                 : stream.kind === "video-only"
                   ? "Video only · No audio"
                   : "Audio only"
@@ -585,8 +583,9 @@ export function DownloadPanel({
         >
           <WifiOff className="mt-0.5 h-4 w-4 shrink-0 text-foreground" aria-hidden="true" />
           <span>
-            High-quality muxing server is temporarily offline. Direct 360p muxed,
-            video-only, and audio-only downloads are active via serverless mode.
+            High-quality download server is temporarily offline. Direct 360p
+            Video + Audio, Video only, and Audio only downloads are available
+            below.
           </span>
         </div>
       )}

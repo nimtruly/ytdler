@@ -22,7 +22,7 @@ const FAQ_GROUPS = [
       },
       {
         q: "Why does a download show a percentage bar before saving?",
-        a: "High-resolution YouTube streams (1080p, 1440p, 4K, 8K) store video and audio separately. YTDLER downloads both streams, muxes or converts them into your chosen container (.mp4, .mkv, .mp3, etc.), and streams the finished file to your device as soon as it reaches 100%.",
+        a: "High-resolution video streams (1080p, 1440p, 4K, 8K) store video and audio separately. YTDLER downloads both streams, combines or converts them into your chosen container (.mp4, .mkv, .mp3, etc.), and saves the finished file to your device as soon as it reaches 100%.",
       },
       {
         q: "Where do downloaded files save on my device?",
@@ -56,7 +56,7 @@ const FAQ_GROUPS = [
       },
       {
         q: "Can I download or embed YouTube subtitles?",
-        a: "Yes. When a video has manual captions or auto-generated subtitles, you can download them directly as .SRT or .VTT files or check Embed to mux the chosen subtitle track into your video.",
+        a: "Yes. When a video has manual captions or auto-generated subtitles, you can download them directly as .SRT or .VTT files or check Embed to include the chosen subtitle track inside your video.",
       },
       {
         q: "How many videos can I process in Batch mode?",
@@ -69,7 +69,7 @@ const FAQ_GROUPS = [
     items: [
       {
         q: "Does YTDLER store my download history on a server?",
-        a: "No. Download History is saved strictly inside your own browser using localStorage. Temporary server files created during muxing are removed automatically.",
+        a: "No. Download History is saved strictly inside your own browser using localStorage. Temporary server files created during processing are removed automatically.",
       },
       {
         q: "Why did I see a rate limit notice (HTTP 429)?",

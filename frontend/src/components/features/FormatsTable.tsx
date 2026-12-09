@@ -108,7 +108,7 @@ export function FormatsTable({
               ))}
             </div>
             <p className="text-xs text-muted-foreground">
-              Video-only streams automatically mux with best audio.
+              Video-only streams automatically combine with the best audio track.
             </p>
           </div>
 

@@ -41,7 +41,7 @@ const GUIDES = [
     steps: [
       "Custom bitrates: Toggle Custom bitrate inside the Export card to choose exact video (AV1, VP9, H.264) and audio (Opus, AAC) stream bitrates.",
       "Clip trimming: Toggle Trim clip and drag the interactive timeline handles or enter MM:SS timestamps to save only the segment you need.",
-      "Captions: Select any available caption language and export standalone .SRT or .VTT files, or check Embed to mux subtitles into MP4/MKV.",
+      "Captions: Select any available caption language and export standalone .SRT or .VTT files, or check Embed to include subtitles inside MP4/MKV.",
     ],
   },
 ];
