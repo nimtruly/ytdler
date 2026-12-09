@@ -31,4 +31,5 @@ Editorial, utilitarian, high-contrast warm monochrome. Dark mode (`#111110` Obsi
 
 ## 4. Motion Grammar
 - `--ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1)`
-- Tactile `.press` (`active:scale-[0.97]`), `.result-in`, `.rise`, `.pop`, `.nudge` on invalid submit, `.turn-in` on theme toggle, and `.word-in` rotating placeholder hints, all honoring `prefers-reduced-motion`.
+- Tactile `.press` (`active:scale-[0.97]`), `.result-in`, `.rise`, `.pop`, `.nudge` on invalid submit, `.turn-in` on theme toggle, `.word-in` rotating placeholder hints, and `.search-progress-shell` animated perimeter sweep around the search box during active requests, all honoring `prefers-reduced-motion`.
+- Centered hero layout with an interactive "One link, every format" grid linking to dedicated tool pages.
