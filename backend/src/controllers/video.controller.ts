@@ -5,6 +5,7 @@ import fsp from "fs/promises";
 import zlib from "zlib";
 import { promisify } from "util";
 import { YouTubeService } from "../services/youtube.service";
+import { downloadJobManager } from "../services/job.manager";
 import { ErrorResponse } from "../types/video.types";
 
 const gzipAsync = promisify(zlib.gzip);
@@ -98,6 +99,49 @@ export class VideoController {
         res.status(500).json({
           error: "Failed to stream file",
           details: err.message,
+        } as ErrorResponse);
+      } else {
+        res.end();
+      }
+    });
+
+    fileStream.pipe(res);
+  }
+
+  private async streamRetainedFile(
+    res: Response,
+    filePath: string,
+    filename: string,
+  ): Promise<void> {
+    const stat = await fsp.stat(filePath).catch(() => null);
+    if (!stat || !stat.isFile()) {
+      throw new Error("Prepared file is no longer available");
+    }
+
+    const ext = path.extname(filename).toLowerCase();
+    const contentType = MIME_TYPES[ext] || "application/octet-stream";
+
+    res.setHeader("Content-Disposition", buildContentDisposition(filename));
+    res.setHeader("Content-Type", contentType);
+    res.setHeader("Content-Length", stat.size);
+    res.setHeader("X-Content-Type-Options", "nosniff");
+
+    const fileStream = fs.createReadStream(filePath, {
+      highWaterMark: STREAM_HIGH_WATER_MARK,
+    });
+
+    res.on("close", () => {
+      if (!fileStream.destroyed) {
+        fileStream.destroy();
+      }
+    });
+
+    fileStream.on("error", (err) => {
+      console.error("Error streaming job file:", err);
+      if (!res.headersSent) {
+        res.status(500).json({
+          error: "Failed to stream file",
+          details: sanitizeErrorDetails(err),
         } as ErrorResponse);
       } else {
         res.end();
@@ -321,6 +365,92 @@ export class VideoController {
       if (!res.headersSent) {
         res.status(500).json({
           error: "Failed to download thumbnail",
+          details: sanitizeErrorDetails(error),
+        } as ErrorResponse);
+      }
+    }
+  };
+
+  createDownloadJob = async (req: Request, res: Response): Promise<void> => {
+    try {
+      const url = req.body?.url as string | undefined;
+      if (!url || typeof url !== "string") {
+        res.status(400).json({ error: "URL is required" } as ErrorResponse);
+        return;
+      }
+      if (url.length > MAX_URL_LENGTH || !this.youtubeService.validateUrl(url)) {
+        res.status(400).json({ error: "Invalid YouTube URL" } as ErrorResponse);
+        return;
+      }
+
+      const job = downloadJobManager.createJob();
+      const options = {
+        formatId: req.body?.formatId as string | undefined,
+        format: req.body?.format as string | undefined,
+        quality: req.body?.quality as string | undefined,
+        container: req.body?.container as string | undefined,
+        audioFormat: req.body?.audioFormat as string | undefined,
+        startTime: req.body?.startTime as string | undefined,
+        endTime: req.body?.endTime as string | undefined,
+        subLang: req.body?.subLang as string | undefined,
+        embedSubs: req.body?.embedSubs === true || req.body?.embedSubs === "true",
+        suffix: req.body?.suffix as string | undefined,
+      };
+
+      void this.youtubeService.startDownloadJob(
+        url,
+        options,
+        job.jobId,
+        (patch, filePath) =>
+          downloadJobManager.updateJob(job.jobId, patch, filePath),
+      );
+
+      res.status(202).json({ jobId: job.jobId });
+    } catch (error) {
+      console.error("Error creating download job:", error);
+      res.status(500).json({
+        error: "Failed to create download job",
+        details: sanitizeErrorDetails(error),
+      } as ErrorResponse);
+    }
+  };
+
+  streamJobEvents = (req: Request, res: Response): void => {
+    const jobId = String(req.params.jobId || "");
+    const job = downloadJobManager.getJob(jobId);
+
+    if (!job) {
+      res.status(404).json({ error: "Download job not found" } as ErrorResponse);
+      return;
+    }
+
+    res.setHeader("Content-Type", "text/event-stream");
+    res.setHeader("Cache-Control", "no-cache, no-transform");
+    res.setHeader("Connection", "keep-alive");
+    res.setHeader("X-Accel-Buffering", "no");
+    res.flushHeaders();
+
+    downloadJobManager.subscribe(jobId, res);
+  };
+
+  downloadJobFile = async (req: Request, res: Response): Promise<void> => {
+    try {
+      const jobId = String(req.params.jobId || "");
+      const job = downloadJobManager.getJob(jobId);
+
+      if (!job || job.state.status !== "ready" || !job.filePath || !job.state.filename) {
+        res.status(404).json({
+          error: "File is not ready or has expired",
+        } as ErrorResponse);
+        return;
+      }
+
+      await this.streamRetainedFile(res, job.filePath, job.state.filename);
+    } catch (error) {
+      console.error("Error serving job file:", error);
+      if (!res.headersSent) {
+        res.status(404).json({
+          error: "File is no longer available",
           details: sanitizeErrorDetails(error),
         } as ErrorResponse);
       }
