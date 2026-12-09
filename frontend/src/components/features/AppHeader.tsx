@@ -69,11 +69,11 @@ export function AppHeader({
         >
           <span
             aria-hidden="true"
-            className="flex h-8 w-8 items-center justify-center rounded-[10px] bg-primary text-primary-foreground transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover/logo:-rotate-6"
+            className="flex h-8 w-8 items-center justify-center rounded-[10px] bg-primary text-primary-foreground transition-transform duration-300 ease-out-expo group-hover/logo:-rotate-6"
           >
             <svg
               viewBox="0 0 24 24"
-              className="h-4 w-4 transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover/logo:translate-y-0.5"
+              className="h-4 w-4 transition-transform duration-300 ease-out-expo group-hover/logo:translate-y-0.5"
               fill="none"
               stroke="currentColor"
               strokeWidth="2.6"
