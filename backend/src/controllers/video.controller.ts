@@ -9,6 +9,7 @@ import { downloadJobManager } from "../services/job.manager";
 import { ErrorResponse } from "../types/video.types";
 
 const gzipAsync = promisify(zlib.gzip);
+const brotliAsync = promisify(zlib.brotliCompress);
 const STREAM_HIGH_WATER_MARK = 1024 * 1024; // 1 MB chunks for faster streaming
 const MAX_URL_LENGTH = 500;
 const isProd = process.env.NODE_ENV === "production";
@@ -177,16 +178,27 @@ export class VideoController {
       }
 
       const videoInfo = await this.youtubeService.getVideoInfo(url);
-      res.setHeader("Cache-Control", "private, max-age=120");
+      res.setHeader("Cache-Control", "private, max-age=180");
       res.setHeader("Vary", "Accept-Encoding");
 
-      const acceptEncoding = req.headers["accept-encoding"] || "";
-      if (
-        typeof acceptEncoding === "string" &&
-        acceptEncoding.includes("gzip")
-      ) {
-        const jsonPayload = Buffer.from(JSON.stringify(videoInfo));
-        if (jsonPayload.byteLength > 1024) {
+      const acceptEncoding = String(req.headers["accept-encoding"] || "");
+      const jsonPayload = Buffer.from(JSON.stringify(videoInfo));
+      if (jsonPayload.byteLength > 1024) {
+        if (acceptEncoding.includes("br")) {
+          const compressed = await brotliAsync(jsonPayload, {
+            params: {
+              [zlib.constants.BROTLI_PARAM_QUALITY]: 4,
+              [zlib.constants.BROTLI_PARAM_MODE]:
+                zlib.constants.BROTLI_MODE_TEXT,
+            },
+          });
+          res.setHeader("Content-Encoding", "br");
+          res.setHeader("Content-Type", "application/json; charset=utf-8");
+          res.setHeader("Content-Length", compressed.byteLength);
+          res.end(compressed);
+          return;
+        }
+        if (acceptEncoding.includes("gzip")) {
           const compressed = await gzipAsync(jsonPayload, { level: 6 });
           res.setHeader("Content-Encoding", "gzip");
           res.setHeader("Content-Type", "application/json; charset=utf-8");
