@@ -6,7 +6,7 @@ import {
 } from "../types/video.types";
 
 const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001";
+  process.env.NEXT_PUBLIC_API_URL || "https://api.ytdler.live";
 
 const ALLOWED_YOUTUBE_HOSTS = new Set([
   "youtube.com",

@@ -15,8 +15,8 @@ This guide covers deploying YTDLER for $0/month using **Oracle Cloud Infrastruct
 
 ### Option B: All-in-One on Oracle VM
 - Run both `backend` (`:3001`) and `frontend` (`:3002`) on the Oracle VM under PM2, routed by Caddy:
-  - `yourdomain.com` -> `localhost:3002`
-  - `api.yourdomain.com` -> `localhost:3001`
+  - `ytdler.live` -> `127.0.0.1:3002`
+  - `api.ytdler.live` -> `127.0.0.1:3001`
 
 ---
 
@@ -36,7 +36,7 @@ This guide covers deploying YTDLER for $0/month using **Oracle Cloud Infrastruct
    - Add Ingress Rule: Source `0.0.0.0/0`, Protocol `TCP`, Destination Port `443`.
    - Keep port `3001` closed to the public internet (Caddy proxies to it locally).
 2. **DNS Records**:
-   - Point an `A` record for `api.yourdomain.com` (and `yourdomain.com` if using Option B) to your Oracle VM's public IPv4 address.
+   - Point an `A` record for `api.ytdler.live` (and `ytdler.live` if using Option B) to your Oracle VM's public IPv4 address.
 
 ---
 
@@ -102,7 +102,8 @@ Create `backend/.env`:
 ```env
 NODE_ENV=production
 PORT=3001
-FRONTEND_URL=https://yourdomain.com
+FRONTEND_URL=https://ytdler.live
+CORS_ORIGIN=https://ytdler.live,https://www.ytdler.live
 TRUST_PROXY=1
 YT_DLP_CONCURRENT_FRAGMENTS=8
 YT_DLP_HTTP_CHUNK_SIZE=10M
@@ -140,7 +141,7 @@ sudo nano /etc/caddy/Caddyfile
 ### For Option A (Backend API only on Oracle VM)
 
 ```caddyfile
-api.yourdomain.com {
+api.ytdler.live {
     reverse_proxy 127.0.0.1:3001 {
         # Required for real-time Server-Sent Events (SSE) download progress
         flush_interval -1
@@ -154,7 +155,8 @@ First build and start the frontend under PM2:
 
 ```bash
 cd /home/ubuntu/ytdler/frontend
-echo "NEXT_PUBLIC_API_URL=https://api.yourdomain.com" > .env.local
+echo "NEXT_PUBLIC_API_URL=https://api.ytdler.live" > .env.local
+echo "NEXT_PUBLIC_SITE_URL=https://ytdler.live" >> .env.local
 npm ci
 npm run build
 pm2 start npm --name ytdler-frontend -- start
@@ -164,11 +166,11 @@ pm2 save
 Then configure `/etc/caddy/Caddyfile`:
 
 ```caddyfile
-yourdomain.com {
+ytdler.live {
     reverse_proxy 127.0.0.1:3002
 }
 
-api.yourdomain.com {
+api.ytdler.live {
     reverse_proxy 127.0.0.1:3001 {
         flush_interval -1
     }
@@ -191,7 +193,8 @@ Caddy automatically provisions and renews Let's Encrypt TLS certificates.
 1. Go to [vercel.com](https://vercel.com) and import `nimtruly/ytdler`.
 2. Set **Root Directory** to `frontend`.
 3. Add Environment Variable:
-   - `NEXT_PUBLIC_API_URL` = `https://api.yourdomain.com`
+   - `NEXT_PUBLIC_API_URL` = `https://api.ytdler.live`
+   - `NEXT_PUBLIC_SITE_URL` = `https://ytdler.live`
 4. Click **Deploy**.
 5. Make sure `FRONTEND_URL` in `backend/.env` matches your deployed Vercel domain, then restart the backend:
    ```bash

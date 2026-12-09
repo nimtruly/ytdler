@@ -1,7 +1,7 @@
 import type { MetadataRoute } from "next";
 
 export default function sitemap(): MetadataRoute.Sitemap {
-  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3002";
+  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://ytdler.live";
   const lastModified = new Date("2026-12-09T00:00:00Z");
 
   const toolRoutes = [

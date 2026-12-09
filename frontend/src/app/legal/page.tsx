@@ -71,7 +71,7 @@ export default function LegalPage() {
               <Link href="/contact" className="text-foreground underline">
                 Contact page
               </Link>{" "}
-              or email <span className="font-mono text-foreground">support@ytdler.app</span>{" "}
+              or email <span className="font-mono text-foreground">support@ytdler.live</span>{" "}
               with the specific details and proof of ownership so we can review
               and restrict access where appropriate.
             </p>

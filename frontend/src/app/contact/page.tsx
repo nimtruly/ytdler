@@ -6,7 +6,7 @@ import { toast } from "react-hot-toast"
 import { SiteShell } from "@/components/features/SiteShell"
 import { Button } from "@/components/ui/button"
 
-const SUPPORT_EMAIL = "support@ytdler.app"
+const SUPPORT_EMAIL = "support@ytdler.live"
 
 export default function ContactPage() {
   const [name, setName] = useState("")

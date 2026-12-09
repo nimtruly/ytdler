@@ -107,7 +107,8 @@ NODE_ENV=development
 Create a `.env.local` file in the `frontend` directory:
 
 ```env
-NEXT_PUBLIC_API_URL=http://localhost:3001
+NEXT_PUBLIC_API_URL=https://api.ytdler.live
+NEXT_PUBLIC_SITE_URL=https://ytdler.live
 ```
 
 For production, update this to your backend API URL.
@@ -120,7 +121,7 @@ For production, update this to your backend API URL.
    npm run dev
    ```
 
-   The backend will run on `http://localhost:3001`
+   The backend will listen on port `3001` (production: `https://api.ytdler.live`)
    - On first run, it will download yt-dlp binary automatically
    - Watch for "Server is running on port 3001" message
 
@@ -128,8 +129,8 @@ For production, update this to your backend API URL.
    ```bash
    npm run dev
    ```
-   The frontend will run on `http://localhost:3002`
-   - Open your browser to http://localhost:3002
+   The frontend will listen on port `3002` (production: `https://ytdler.live`)
+   - Open your browser to the running frontend URL
    - The app will hot-reload on changes
 
 ### Building for Production
@@ -227,7 +228,7 @@ For a complete step-by-step **$0/month production deployment guide** using **Ora
   1. Sign up at [vercel.com](https://vercel.com)
   2. Import your GitHub repository
   3. Set root directory to `frontend`
-  4. Add environment variable: `NEXT_PUBLIC_API_URL=your-backend-url`
+  4. Add environment variables: `NEXT_PUBLIC_API_URL=https://api.ytdler.live` and `NEXT_PUBLIC_SITE_URL=https://ytdler.live`
   5. Deploy automatically happens on git push
 
 #### 2. **Netlify** (Free Tier Available)
@@ -256,14 +257,16 @@ For a complete step-by-step **$0/month production deployment guide** using **Ora
 ```env
 PORT=3001
 NODE_ENV=production
-FRONTEND_URL=https://your-frontend-domain.com
+FRONTEND_URL=https://ytdler.live
+CORS_ORIGIN=https://ytdler.live,https://www.ytdler.live
 TRUST_PROXY=1
 ```
 
 **Frontend (.env.production):**
 
 ```env
-NEXT_PUBLIC_API_URL=https://your-backend-domain.com
+NEXT_PUBLIC_API_URL=https://api.ytdler.live
+NEXT_PUBLIC_SITE_URL=https://ytdler.live
 ```
 
 ### Deployment Checklist
@@ -279,7 +282,7 @@ NEXT_PUBLIC_API_URL=https://your-backend-domain.com
 ### Base URL
 
 ```
-http://localhost:3001
+https://api.ytdler.live
 ```
 
 ### Endpoints

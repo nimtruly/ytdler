@@ -1,24 +1,20 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Check, Code2, Copy, ExternalLink } from "lucide-react";
 import { toast } from "react-hot-toast";
 import { Button } from "@/components/ui/button";
 
 type ButtonVariant = "dark" | "light" | "subtle";
 
+const SITE_ORIGIN = process.env.NEXT_PUBLIC_SITE_URL || "https://ytdler.live";
+
 export function WebmastersClient() {
-  const [origin, setOrigin] = useState("https://your-ytdler-domain.com");
+  const origin = SITE_ORIGIN;
   const [label, setLabel] = useState("Download video with YTDLER");
   const [sampleId, setSampleId] = useState("dQw4w9WgXcQ");
   const [variant, setVariant] = useState<ButtonVariant>("dark");
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (typeof window !== "undefined" && window.location.origin) {
-      setOrigin(window.location.origin);
-    }
-  }, []);
 
   const cleanId = sampleId.trim().replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 11) || "VIDEO_ID";
   const targetUrl = `${origin}/?v=${cleanId}`;

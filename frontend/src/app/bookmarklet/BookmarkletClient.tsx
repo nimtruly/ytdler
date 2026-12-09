@@ -1,19 +1,15 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Bookmark, Check, Copy } from "lucide-react";
 import { toast } from "react-hot-toast";
 import { Button } from "@/components/ui/button";
 
-export function BookmarkletClient() {
-  const [origin, setOrigin] = useState("https://your-ytdler-domain.com");
-  const [copied, setCopied] = useState(false);
+const SITE_ORIGIN = process.env.NEXT_PUBLIC_SITE_URL || "https://ytdler.live";
 
-  useEffect(() => {
-    if (typeof window !== "undefined" && window.location.origin) {
-      setOrigin(window.location.origin);
-    }
-  }, []);
+export function BookmarkletClient() {
+  const origin = SITE_ORIGIN;
+  const [copied, setCopied] = useState(false);
 
   const bookmarkletCode = `javascript:(function(){var u=new URL(location.href);var id=u.searchParams.get('v')||(u.pathname.match(/\\/(?:shorts|embed|live)\\/([a-zA-Z0-9_-]{11})/)||[])[1];if(!id&&u.hostname.indexOf('youtu.be')!==-1){id=u.pathname.split('/').filter(Boolean)[0];}if(id){window.open('${origin}/?v='+encodeURIComponent(id),'_blank','noopener');}else{window.open('${origin}/','_blank','noopener');}})();`;
 

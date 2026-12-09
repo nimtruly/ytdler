@@ -11,9 +11,15 @@ const archivo = Archivo({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL(
+    process.env.NEXT_PUBLIC_SITE_URL || "https://ytdler.live",
+  ),
   title: "YTDLER - Online Video, Audio & Clip Downloader",
   description:
     "Save public videos, vertical clips, audio tracks, trimmed segments, HD covers, and SRT/VTT captions straight to your device. Fast, free, and no account needed.",
+  alternates: {
+    canonical: "/",
+  },
 };
 
 const themeInitScript = `
@@ -28,7 +34,8 @@ const themeInitScript = `
 })();
 `;
 
-const API_ORIGIN = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001";
+const API_ORIGIN =
+  process.env.NEXT_PUBLIC_API_URL || "https://api.ytdler.live";
 
 export default function RootLayout({
   children,
