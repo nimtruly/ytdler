@@ -38,9 +38,10 @@ if (!fs.existsSync(downloadsDir)) {
 app.use(securityHeaders);
 app.use(jsonCompressionMiddleware);
 
-// Configure CORS (comma-separated CORS_ORIGIN in production, permissive by default)
-const allowedOrigins = process.env.CORS_ORIGIN
-  ? process.env.CORS_ORIGIN.split(",").map((o) => o.trim()).filter(Boolean)
+// Configure CORS (comma-separated CORS_ORIGIN or FRONTEND_URL in production)
+const rawCorsOrigin = process.env.CORS_ORIGIN || process.env.FRONTEND_URL || "";
+const allowedOrigins = rawCorsOrigin
+  ? rawCorsOrigin.split(",").map((o) => o.trim()).filter(Boolean)
   : true;
 
 app.use(
@@ -59,12 +60,18 @@ app.use(
 app.use(express.json({ limit: "64kb" }));
 app.use(express.urlencoded({ extended: true, limit: "64kb" }));
 
-// Health check for hosting platforms (Render, Railway, Docker, etc.)
+// Health check for hosting platforms (Oracle, Docker, etc.)
+const ytDlpBin = path.join(
+  process.cwd(),
+  "bin",
+  process.platform === "win32" ? "yt-dlp.exe" : "yt-dlp",
+);
 app.get("/health", (_req: Request, res: Response) => {
   res.setHeader("Cache-Control", "no-store");
   res.json({
     status: "ok",
     uptime: Math.floor(process.uptime()),
+    ytDlpReady: fs.existsSync(ytDlpBin),
   });
 });
 

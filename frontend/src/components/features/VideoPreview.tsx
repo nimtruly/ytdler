@@ -68,7 +68,9 @@ export function VideoPreview({
   }
 
   const handleDownloadThumbnail = () => {
-    const thumbUrl = VideoService.getThumbnailDownloadUrl(videoUrl)
+    const thumbUrl = video.backendOffline
+      ? VideoService.getServerlessThumbnailUrl(video.id)
+      : VideoService.getThumbnailDownloadUrl(videoUrl)
     VideoService.triggerBrowserDownload(thumbUrl)
     toast.success("Downloading HD thumbnail...")
   }
