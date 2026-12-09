@@ -25,10 +25,10 @@ export default function NotFound() {
             Back to YTDLER
           </Link>
           <Link
-            href="/youtube-to-mp3"
+            href="/audio-converter"
             className="press inline-flex h-11 items-center rounded-[14px] bg-secondary px-4 text-sm font-medium text-foreground hover:bg-secondary/80"
           >
-            YouTube to MP3
+            Audio & MP3
           </Link>
           <Link
             href="/faq"

@@ -35,20 +35,20 @@ interface HeroSectionProps {
 }
 
 const HINTS = [
-  "YouTube video link",
-  "YouTube Shorts URL",
-  "YouTube Music track",
-  "youtu.be short link",
+  "Paste a public video link",
+  "Vertical short video URL",
+  "Music track or audio link",
+  "Shortened video link",
 ]
 
 const FACTS = [
-  { icon: Zap, text: "Public Videos & Shorts" },
-  { icon: Video, text: "Direct MP4 & MP3" },
-  { icon: ShieldCheck, text: "No Login Required" },
+  { icon: Zap, text: "Up to 8K & Custom Bitrate" },
+  { icon: Video, text: "Direct MP4, MKV & MP3" },
+  { icon: ShieldCheck, text: "No Account Needed" },
 ]
 
 const LOADING_STAGES = [
-  "Connecting to YouTube...",
+  "Connecting to source...",
   "Reading available streams...",
   "Preparing format list...",
 ]
@@ -63,7 +63,7 @@ const OUTPUTS: {
 }[] = [
   {
     id: "video",
-    href: "/youtube-video-downloader",
+    href: "/video-downloader",
     icon: Film,
     title: "Video",
     detail: "Up to 8K, with sound",
@@ -71,15 +71,15 @@ const OUTPUTS: {
   },
   {
     id: "audio",
-    href: "/youtube-to-mp3",
+    href: "/audio-converter",
     icon: Music,
     title: "Audio",
-    detail: "Extract soundtrack",
+    detail: "Extract clean soundtrack",
     tag: "MP3",
   },
   {
     id: "clip",
-    href: "/youtube-clip-trimmer",
+    href: "/clip-trimmer",
     icon: Scissors,
     title: "Clip",
     detail: "Trim exact timestamps",
@@ -87,7 +87,7 @@ const OUTPUTS: {
   },
   {
     id: "captions",
-    href: "/youtube-subtitle-downloader",
+    href: "/subtitle-downloader",
     icon: Subtitles,
     title: "Captions",
     detail: "Download or embed subs",
@@ -95,7 +95,7 @@ const OUTPUTS: {
   },
   {
     id: "thumbnail",
-    href: "/youtube-thumbnail-downloader",
+    href: "/thumbnail-downloader",
     icon: ImageIcon,
     title: "Thumbnail",
     detail: "Full HD video cover",
@@ -117,9 +117,9 @@ function useRotatingHint(active: boolean) {
 }
 
 export function HeroSection({
-  headlinePrefix = "YouTube Video",
+  headlinePrefix = "Online Video",
   headlineHighlight = "Downloader",
-  subtitle = "Save public YouTube videos, Shorts, audio, trimmed clips, and captions directly to your device. Free, fast, and no account login needed.",
+  subtitle = "Save public videos, short clips, audio tracks, trimmed segments, and captions straight to your device. Fast, free, and no account needed.",
   showOutputsGrid = true,
   processingStage,
   onVideoUrlSubmit,
@@ -185,14 +185,14 @@ export function HeroSection({
   const submitUrl = (raw: string, presetOverride?: PreferredPreset) => {
     const trimmed = raw.trim()
     if (!trimmed) {
-      setError("Paste a YouTube link first.")
+      setError("Paste a public video link first.")
       triggerNudge()
       inputRef.current?.focus()
       return
     }
     if (!VideoService.validateUrl(trimmed)) {
       setError(
-        "That is not a YouTube link. Paste a youtube.com, youtu.be, Shorts, or Music URL.",
+        "That link is not supported yet. Paste a valid public video or short clip URL.",
       )
       triggerNudge()
       inputRef.current?.focus()
@@ -273,8 +273,8 @@ export function HeroSection({
           className="mt-8 w-full max-w-2xl"
           noValidate
         >
-          <label htmlFor="youtube-url-input" className="sr-only">
-            YouTube link
+          <label htmlFor="video-url-input" className="sr-only">
+            Video link
           </label>
           <div
             className="search-progress-shell"
@@ -290,7 +290,7 @@ export function HeroSection({
             >
               <div className="relative min-w-0 flex-1">
                 <input
-                  id="youtube-url-input"
+                  id="video-url-input"
                   name="url"
                   ref={inputRef}
                   value={value}
@@ -310,9 +310,9 @@ export function HeroSection({
                   autoCorrect="off"
                   spellCheck={false}
                   enterKeyHint="go"
-                  placeholder="YouTube video or Shorts link"
+                  placeholder="Paste a public video link"
                   aria-invalid={Boolean(error)}
-                  aria-describedby={error ? "youtube-url-error" : undefined}
+                  aria-describedby={error ? "video-url-error" : undefined}
                   disabled={isBusy}
                   className="h-12 w-full bg-transparent px-3 text-base font-normal text-foreground placeholder:text-transparent focus-visible:outline-none sm:text-[15px]"
                 />
@@ -407,7 +407,7 @@ export function HeroSection({
 
           {error && (
             <p
-              id="youtube-url-error"
+              id="video-url-error"
               role="alert"
               className="fade-in mt-2.5 px-1 text-left text-sm font-medium text-destructive"
             >
@@ -444,7 +444,7 @@ export function HeroSection({
                   One link, every format
                 </h2>
                 <Link
-                  href="/youtube-batch-downloader"
+                  href="/batch-downloader"
                   className="text-xs font-medium text-muted-foreground underline decoration-transparent underline-offset-4 transition-[color,text-decoration-color] hover:text-foreground hover:decoration-current"
                 >
                   Batch queue

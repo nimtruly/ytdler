@@ -2,17 +2,24 @@ import type { MetadataRoute } from "next";
 
 export default function sitemap(): MetadataRoute.Sitemap {
   const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3002";
-  const lastModified = new Date("2026-12-08T00:00:00Z");
+  const lastModified = new Date("2026-12-09T00:00:00Z");
 
-  const routes = [
-    "",
-    "/youtube-video-downloader",
-    "/youtube-to-mp3",
-    "/youtube-shorts-downloader",
-    "/youtube-clip-trimmer",
-    "/youtube-subtitle-downloader",
-    "/youtube-thumbnail-downloader",
-    "/youtube-batch-downloader",
+  const toolRoutes = [
+    "/video-downloader",
+    "/audio-converter",
+    "/shorts-downloader",
+    "/clip-trimmer",
+    "/subtitle-downloader",
+    "/thumbnail-downloader",
+    "/batch-downloader",
+  ];
+
+  const infoRoutes = [
+    "/how-to-download",
+    "/supported-formats",
+    "/bookmarklet",
+    "/webmasters",
+    "/developers",
     "/history",
     "/faq",
     "/legal",
@@ -22,10 +29,12 @@ export default function sitemap(): MetadataRoute.Sitemap {
     "/contact",
   ];
 
+  const routes = ["", ...toolRoutes, ...infoRoutes];
+
   return routes.map((route) => ({
     url: `${siteUrl}${route}`,
     lastModified,
     changeFrequency: route === "" ? "weekly" : "monthly",
-    priority: route === "" ? 1 : route.startsWith("/youtube-") ? 0.9 : 0.6,
+    priority: route === "" ? 1 : toolRoutes.includes(route) ? 0.9 : 0.6,
   }));
 }

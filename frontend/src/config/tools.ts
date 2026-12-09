@@ -13,134 +13,134 @@ export interface ToolDefinition {
   faqs: { q: string; a: string }[];
 }
 
-export const YOUTUBE_TOOLS: ToolDefinition[] = [
+export const MEDIA_TOOLS: ToolDefinition[] = [
   {
-    slug: "youtube-video-downloader",
+    slug: "video-downloader",
     name: "Video Downloader",
     shortTitle: "Video",
     tag: "MP4",
     preset: "video",
-    headlinePrefix: "YouTube Video",
+    headlinePrefix: "Online Video",
     headlineHighlight: "Downloader",
     description:
-      "Save public YouTube videos in 1080p, 1440p, 4K, or 8K with muxed audio in MP4, MKV, or WebM.",
+      "Save public videos in 1080p, 1440p, 4K, or 8K with muxed audio and custom bitrate controls in MP4, MKV, or WebM.",
     steps: [
       {
-        title: "Paste a YouTube link",
-        detail: "Copy any youtube.com or youtu.be video URL and paste it above.",
+        title: "Paste a public video link",
+        detail: "Copy any supported public video URL and paste it into the field above.",
       },
       {
-        title: "Choose resolution and container",
-        detail: "Pick up to 8K quality and choose MP4, MKV, or WebM.",
+        title: "Pick resolution, bitrate, and container",
+        detail: "Choose up to 8K quality, toggle custom bitrates, and select MP4, MKV, or WebM.",
       },
       {
-        title: "Download directly",
-        detail: "Click Download to save the muxed video to your device.",
+        title: "Save directly to your device",
+        detail: "Track live progress and download the finished file with zero watermarks.",
       },
     ],
     faqs: [
       {
         q: "Which video resolutions are supported?",
-        a: "YTDLER reads every stream YouTube provides for a video, from 144p up to 4K and 8K when available.",
+        a: "YTDLER inspects every stream available from the source, from 144p up to 4K and 8K when offered.",
       },
       {
         q: "Do high-resolution downloads include audio?",
-        a: "Yes. YTDLER automatically muxes the highest-quality video and audio streams into a single file.",
+        a: "Yes. YTDLER automatically muxes the chosen video and audio streams into a single ready-to-play file.",
       },
     ],
   },
   {
-    slug: "youtube-to-mp3",
-    name: "YouTube to MP3",
+    slug: "audio-converter",
+    name: "Audio & MP3 Converter",
     shortTitle: "Audio",
     tag: "MP3",
     preset: "audio",
-    headlinePrefix: "YouTube to",
-    headlineHighlight: "MP3 & Audio",
+    headlinePrefix: "Online Audio &",
+    headlineHighlight: "MP3 Converter",
     description:
-      "Extract clean audio tracks from public YouTube videos and Music links in 320 kbps MP3, M4A, Opus, or WAV.",
+      "Extract clean audio tracks from public videos and music links in 320 kbps MP3, native M4A, Opus, or uncompressed WAV.",
     steps: [
       {
-        title: "Paste a video or Music link",
-        detail: "Supports standard YouTube videos and music.youtube.com tracks.",
+        title: "Paste a video or music link",
+        detail: "Works with standard public videos and music track links.",
       },
       {
-        title: "Select bitrate and format",
-        detail: "Choose 320 kbps or 128 kbps and pick MP3, M4A, Opus, or WAV.",
+        title: "Choose format and bitrate",
+        detail: "Pick MP3, M4A, Opus, or WAV and optionally select an exact source bitrate.",
       },
       {
-        title: "Save the audio file",
-        detail: "Your extracted audio downloads straight to your device.",
+        title: "Download your audio file",
+        detail: "Your audio track is extracted and saved straight to your device.",
       },
     ],
     faqs: [
       {
         q: "What audio formats can I export?",
-        a: "You can export MP3, M4A, Opus, or uncompressed WAV audio.",
+        a: "You can export MP3, native M4A (AAC), native Opus, or uncompressed WAV audio.",
       },
       {
-        q: "What bitrate does MP3 export use?",
-        a: "High quality mode targets 320 kbps, and Standard mode targets 128 kbps.",
+        q: "Can I choose the exact audio bitrate?",
+        a: "Yes. Toggle Custom bitrate in the Export panel to pick any available source audio stream.",
       },
     ],
   },
   {
-    slug: "youtube-shorts-downloader",
-    name: "Shorts Downloader",
+    slug: "shorts-downloader",
+    name: "Short Video Downloader",
     shortTitle: "Shorts",
-    tag: "SHORTS",
+    tag: "SHORT",
     preset: "video",
-    headlinePrefix: "YouTube Shorts",
+    headlinePrefix: "Short Video",
     headlineHighlight: "Downloader",
     description:
-      "Download vertical YouTube Shorts in original HD quality with audio, no watermark, and no login required.",
+      "Save vertical short-form videos in original HD quality with crisp audio, no watermark, and no account required.",
     steps: [
       {
-        title: "Copy the Shorts link",
-        detail: "Tap Share on any YouTube Short and copy its /shorts/ link.",
+        title: "Copy the short video link",
+        detail: "Tap Share on any public short video and copy its link.",
       },
       {
-        title: "Inspect streams",
-        detail: "Paste the link above to load the original vertical video.",
+        title: "Load available streams",
+        detail: "Paste the link above to inspect the original vertical HD stream.",
       },
       {
-        title: "Save MP4",
-        detail: "Download the Short in full quality to your phone or desktop.",
+        title: "Save to phone or desktop",
+        detail: "Download the clean MP4 file straight to your device.",
       },
     ],
     faqs: [
       {
-        q: "Are Shorts saved without watermarks?",
-        a: "Yes. YTDLER downloads the clean source stream directly without adding overlays.",
+        q: "Are vertical videos saved without watermarks?",
+        a: "Yes. YTDLER saves the clean source stream directly without adding overlays or logos.",
       },
       {
         q: "Does it work on mobile browsers?",
-        a: "Yes. Paste any Shorts URL on iOS Safari or Android Chrome to download directly.",
+        a: "Yes. Paste any short video URL in iOS Safari or Android Chrome to save directly.",
       },
     ],
   },
   {
-    slug: "youtube-clip-trimmer",
-    name: "Clip Trimmer",
+    slug: "clip-trimmer",
+    name: "Video Clip Trimmer",
     shortTitle: "Clip",
     tag: "CUT",
     preset: "clip",
-    headlinePrefix: "YouTube Clip",
+    headlinePrefix: "Online Clip",
     headlineHighlight: "Trimmer",
     description:
-      "Cut and download an exact start-to-end timestamp range from any YouTube video without downloading the full file.",
+      "Cut and save an exact start-to-end timestamp range from any public video without waiting for the entire file.",
     steps: [
       {
-        title: "Load the video",
-        detail: "Paste a YouTube link to open the interactive Clip Timeline.",
+        title: "Load the video link",
+        detail: "Paste a public video URL to open the interactive Clip Timeline.",
       },
       {
-        title: "Set In and Out timestamps",
-        detail: "Drag the range sliders, pick 30s/1m presets, or type MM:SS.",
+        title: "Set In and Out points",
+        detail: "Drag the range handles, tap 30s or 1m presets, or type MM:SS timestamps.",
       },
       {
-        title: "Export your trimmed clip",
-        detail: "Only the selected segment is cut and saved to your device.",
+        title: "Export your trimmed segment",
+        detail: "Only the chosen slice is cut with fast keyframe stream-copy and saved.",
       },
     ],
     faqs: [
@@ -150,117 +150,120 @@ export const YOUTUBE_TOOLS: ToolDefinition[] = [
       },
       {
         q: "What timestamp format should I enter?",
-        a: "Use MM:SS or HH:MM:SS, or simply drag the timeline sliders.",
+        a: "Use MM:SS or HH:MM:SS, or drag the interactive timeline sliders.",
       },
     ],
   },
   {
-    slug: "youtube-subtitle-downloader",
-    name: "Subtitle Downloader",
+    slug: "subtitle-downloader",
+    name: "Subtitle & Caption Saver",
     shortTitle: "Captions",
     tag: "SRT",
     preset: "captions",
-    headlinePrefix: "YouTube Subtitle",
-    headlineHighlight: "Downloader",
+    headlinePrefix: "Subtitle &",
+    headlineHighlight: "Caption Saver",
     description:
-      "Extract YouTube closed captions and auto-generated subtitles as clean .SRT or .VTT files, or embed them into video.",
+      "Extract closed captions and auto-generated subtitles as clean .SRT or .VTT files, or embed them directly into video.",
     steps: [
       {
         title: "Paste a video link",
-        detail: "YTDLER detects all available manual and auto-generated tracks.",
+        detail: "YTDLER detects every available manual and auto-generated caption track.",
       },
       {
-        title: "Pick a language",
-        detail: "Select your preferred caption language from the dropdown.",
+        title: "Select a language",
+        detail: "Choose your preferred subtitle language from the dropdown.",
       },
       {
         title: "Export .SRT or .VTT",
-        detail: "Download the transcript file or embed subtitles into MP4/MKV.",
+        detail: "Download the standalone caption file or embed subtitles into MP4 or MKV.",
       },
     ],
     faqs: [
       {
         q: "Are auto-generated captions supported?",
-        a: "Yes. Both creator-uploaded subtitles and YouTube auto-captions appear in the selector.",
+        a: "Yes. Both creator-uploaded subtitles and automatic caption tracks appear in the selector.",
       },
       {
-        q: "Which subtitle file formats are available?",
-        a: "You can download captions as SubRip (.SRT) or WebVTT (.VTT).",
+        q: "Which subtitle formats can I save?",
+        a: "You can save captions as SubRip (.SRT) or WebVTT (.VTT).",
       },
     ],
   },
   {
-    slug: "youtube-thumbnail-downloader",
-    name: "Thumbnail Downloader",
+    slug: "thumbnail-downloader",
+    name: "HD Thumbnail Saver",
     shortTitle: "Thumbnail",
     tag: "JPG",
     preset: "thumbnail",
-    headlinePrefix: "YouTube Thumbnail",
-    headlineHighlight: "Downloader",
+    headlinePrefix: "HD Thumbnail",
+    headlineHighlight: "Saver",
     description:
-      "Grab the highest-resolution YouTube video cover image (maxresdefault 1280x720 JPG) in one click.",
+      "Grab the highest-resolution cover image (1280x720 HD JPG) from any public video link in one click.",
     steps: [
       {
-        title: "Paste any YouTube URL",
-        detail: "Works with standard watch links, Shorts, and youtu.be URLs.",
+        title: "Paste any public video URL",
+        detail: "Works with standard video links, short videos, and shortened URLs.",
       },
       {
         title: "Automatic HD lookup",
-        detail: "YTDLER checks maxresdefault, sddefault, and hqdefault covers.",
+        detail: "YTDLER resolves the highest-resolution cover available automatically.",
       },
       {
-        title: "Save JPG cover",
-        detail: "Downloads the full-resolution JPG thumbnail immediately.",
+        title: "Save full-size JPG",
+        detail: "Downloads the clean HD cover image straight to your device.",
       },
     ],
     faqs: [
       {
-        q: "What resolution is the downloaded thumbnail?",
-        a: "YTDLER fetches 1280x720 (maxresdefault) whenever available, falling back to SD/HQ.",
+        q: "What resolution is the downloaded cover?",
+        a: "YTDLER fetches 1280x720 HD covers whenever available, falling back to the next highest size.",
       },
       {
-        q: "Can I also download the video afterward?",
-        a: "Yes. The full video and audio export panel stays open right beside the preview.",
+        q: "Can I still download the video afterward?",
+        a: "Yes. The full video and audio Export panel stays open right beside the preview.",
       },
     ],
   },
   {
-    slug: "youtube-batch-downloader",
-    name: "Batch Downloader",
+    slug: "batch-downloader",
+    name: "Batch Link Downloader",
     shortTitle: "Batch",
     tag: "BATCH",
     preset: "batch",
-    headlinePrefix: "YouTube Batch",
+    headlinePrefix: "Batch Video",
     headlineHighlight: "Downloader",
     description:
-      "Paste up to 10 YouTube links at once, inspect metadata in parallel, and download every video or MP3 with shared settings.",
+      "Paste up to 10 public video links at once, fetch metadata in parallel, and export every video or audio file with shared settings.",
     steps: [
       {
-        title: "Paste multiple URLs",
-        detail: "Add up to 10 YouTube links, one per line, or use Paste.",
+        title: "Paste multiple links",
+        detail: "Add up to 10 public video URLs, one per line, or use Paste.",
       },
       {
-        title: "Choose shared format",
-        detail: "Set Video or Audio quality for the entire queue.",
+        title: "Pick shared format settings",
+        detail: "Set Video or Audio quality once for the entire queue.",
       },
       {
-        title: "Download individually or all at once",
-        detail: "Click Download All or inspect any item in full detail.",
+        title: "Download individually or together",
+        detail: "Download items one by one or open any link for custom bitrate and trimming.",
       },
     ],
     faqs: [
       {
         q: "How many URLs can I queue at once?",
-        a: "You can add up to 10 unique YouTube links per batch.",
+        a: "You can queue up to 10 unique public video links per batch.",
       },
       {
         q: "Can I customize one video differently?",
-        a: "Yes. Click Open on any queued video to open its individual Clip Timeline and stream list.",
+        a: "Yes. Click Open on any queued video to adjust its Clip Timeline, bitrate, or captions.",
       },
     ],
   },
 ];
 
+// Alias kept for backwards compatibility with existing component imports
+export const YOUTUBE_TOOLS = MEDIA_TOOLS;
+
 export function getToolBySlug(slug: string): ToolDefinition | undefined {
-  return YOUTUBE_TOOLS.find((t) => t.slug === slug);
+  return MEDIA_TOOLS.find((t) => t.slug === slug);
 }
