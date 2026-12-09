@@ -253,7 +253,15 @@ export class YouTubeService {
           "--",
           normalizedUrl,
         ]);
-        const info = JSON.parse(rawJson);
+        const jsonLine = rawJson
+          .trim()
+          .split(/\r?\n/)
+          .reverse()
+          .find((line) => line.trim().startsWith("{"));
+        if (!jsonLine) {
+          throw new Error("yt-dlp returned no JSON metadata");
+        }
+        const info = JSON.parse(jsonLine);
 
         const formats: VideoFormat[] = (info.formats || [])
           .filter(
