@@ -674,7 +674,12 @@ export class YouTubeService {
     }
 
     if (!infoJsonPath) {
-      args.push("--", normalizedUrl);
+      args.push(
+        "--extractor-args",
+        options?.embedSubs ? "youtube:skip=hls" : "youtube:skip=hls,translated_subs",
+        "--",
+        normalizedUrl,
+      );
     }
 
     return { args, suffix, infoJsonPath };
@@ -734,6 +739,7 @@ export class YouTubeService {
       let lastRawPct = 0;
       let streamIndex = 0;
       let maxMapped = 4;
+      let emittedConverting = false;
 
       const emitDownloadPercent = (
         rawPct: number,
@@ -764,9 +770,7 @@ export class YouTubeService {
           typeof progress.percent === "number" ? progress.percent : 0;
         emitDownloadPercent(
           rawPct,
-          streamIndex === 0
-            ? "Downloading video stream..."
-            : "Downloading audio stream...",
+          streamIndex === 0 ? "Downloading video..." : "Downloading audio...",
           progress.currentSpeed || undefined,
           progress.eta || undefined,
         );
@@ -783,7 +787,7 @@ export class YouTubeService {
           if (pctMatch) {
             emitDownloadPercent(
               Number(pctMatch[1]),
-              "Downloading media streams (16x parallel)...",
+              "Downloading (16x)...",
               speedMatch ? `${speedMatch[1]}/s` : undefined,
               etaMatch ? etaMatch[1] : undefined,
             );
@@ -797,13 +801,16 @@ export class YouTubeService {
           typeLower.includes("videoconvertor") ||
           typeLower.includes("embedsubtitle")
         ) {
-          onUpdate({
-            status: "converting",
-            percent: 92,
-            stage: "Muxing & converting file...",
-            speed: undefined,
-            eta: undefined,
-          });
+          if (!emittedConverting) {
+            emittedConverting = true;
+            onUpdate({
+              status: "converting",
+              percent: 92,
+              stage: "Muxing file...",
+              speed: undefined,
+              eta: undefined,
+            });
+          }
         } else if (typeLower === "error") {
           stderrBuffer += `${eventData}\n`;
         }

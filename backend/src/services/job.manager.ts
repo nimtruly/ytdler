@@ -32,6 +32,9 @@ export interface DownloadJobRecord {
   createdAt: number;
   lastAccessedAt: number;
   expiresAt: number;
+  lastBroadcastAt: number;
+  lastBroadcastPercent: number;
+  lastBroadcastKey: string;
 }
 
 const JOB_TTL_MS = 15 * 60 * 1000; // 15 minutes to save or reuse prepared file
@@ -99,6 +102,9 @@ export class DownloadJobManager {
       createdAt: now,
       lastAccessedAt: now,
       expiresAt: now + JOB_TTL_MS,
+      lastBroadcastAt: 0,
+      lastBroadcastPercent: -1,
+      lastBroadcastKey: "",
     };
     this.jobs.set(jobId, record);
     if (requestKey) {
@@ -123,6 +129,8 @@ export class DownloadJobManager {
     const job = this.jobs.get(jobId);
     if (!job) return;
 
+    const prevStatus = job.state.status;
+    const prevStage = job.state.stage;
     const now = Date.now();
     job.state = {
       ...job.state,
@@ -145,9 +153,35 @@ export class DownloadJobManager {
       void this.enforceCacheBudget(jobId);
     }
 
-    const payload = `data: ${JSON.stringify(job.state)}\n\n`;
     const isTerminal =
       job.state.status === "ready" || job.state.status === "error";
+    const statusOrStageChanged =
+      job.state.status !== prevStatus || job.state.stage !== prevStage;
+    const broadcastKey = `${job.state.status}|${job.state.percent}|${job.state.stage}|${job.state.speed || ""}|${job.state.eta || ""}`;
+
+    if (!isTerminal && !statusOrStageChanged) {
+      if (broadcastKey === job.lastBroadcastKey) return;
+      const elapsed = now - job.lastBroadcastAt;
+      const pctDelta = Math.abs(job.state.percent - job.lastBroadcastPercent);
+      if (elapsed < 150 || (elapsed < 300 && pctDelta < 3)) {
+        return;
+      }
+    }
+
+    job.lastBroadcastAt = now;
+    job.lastBroadcastPercent = job.state.percent;
+    job.lastBroadcastKey = broadcastKey;
+
+    const wireState: Partial<JobProgressEvent> = isTerminal
+      ? job.state
+      : {
+          status: job.state.status,
+          percent: job.state.percent,
+          stage: job.state.stage,
+          ...(job.state.speed ? { speed: job.state.speed } : {}),
+          ...(job.state.eta ? { eta: job.state.eta } : {}),
+        };
+    const payload = `data: ${JSON.stringify(wireState)}\n\n`;
     for (const res of job.subscribers) {
       try {
         res.write(payload);
