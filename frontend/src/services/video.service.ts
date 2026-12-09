@@ -1,6 +1,7 @@
 import {
   VideoInfo,
   DownloadRequest,
+  DownloadJobProgress,
   ErrorResponse,
 } from "../types/video.types";
 
@@ -127,6 +128,77 @@ export class VideoService {
     setTimeout(() => {
       link.remove();
     }, 1000);
+  }
+
+  static getJobFileUrl(downloadPath: string): string {
+    if (downloadPath.startsWith("http://") || downloadPath.startsWith("https://")) {
+      return downloadPath;
+    }
+    return `${API_BASE_URL}${downloadPath}`;
+  }
+
+  static async startDownloadJob(
+    request: DownloadRequest,
+  ): Promise<{ jobId: string }> {
+    const response = await fetch(`${API_BASE_URL}/api/video/jobs`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(request),
+    });
+
+    if (!response.ok) {
+      let message = "Failed to start download job";
+      let retryAfter = Number(response.headers.get("Retry-After") || "0");
+      try {
+        const error: ErrorResponse & { retryAfterSeconds?: number } =
+          await response.json();
+        message = error.error || error.details || message;
+        if (typeof error.retryAfterSeconds === "number") {
+          retryAfter = error.retryAfterSeconds;
+        }
+      } catch {
+        // Non-JSON response
+      }
+      if (response.status === 429) {
+        throw new RateLimitError(message, Math.max(1, retryAfter || 15));
+      }
+      throw new Error(message);
+    }
+
+    return await response.json();
+  }
+
+  static subscribeJobProgress(
+    jobId: string,
+    onProgress: (progress: DownloadJobProgress) => void,
+    onConnectionError?: () => void,
+  ): () => void {
+    const source = new EventSource(
+      `${API_BASE_URL}/api/video/jobs/${encodeURIComponent(jobId)}/events`,
+    );
+
+    source.onmessage = (event) => {
+      try {
+        const parsed: DownloadJobProgress = JSON.parse(event.data);
+        onProgress(parsed);
+        if (parsed.status === "ready" || parsed.status === "error") {
+          source.close();
+        }
+      } catch {
+        // Ignore malformed event payloads
+      }
+    };
+
+    source.onerror = () => {
+      source.close();
+      onConnectionError?.();
+    };
+
+    return () => {
+      source.close();
+    };
   }
 
   static prefetchVideoInfo(url: string): void {
