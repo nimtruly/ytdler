@@ -1,8 +1,14 @@
 import { Request, Response } from "express";
 import path from "path";
 import fs from "fs";
+import fsp from "fs/promises";
+import zlib from "zlib";
+import { promisify } from "util";
 import { YouTubeService } from "../services/youtube.service";
 import { ErrorResponse } from "../types/video.types";
+
+const gzipAsync = promisify(zlib.gzip);
+const STREAM_HIGH_WATER_MARK = 1024 * 1024; // 1 MB chunks for faster streaming
 
 const MIME_TYPES: Record<string, string> = {
   ".mp4": "video/mp4",
@@ -53,6 +59,24 @@ export class VideoController {
 
       const videoInfo = await this.youtubeService.getVideoInfo(url);
       res.setHeader("Cache-Control", "private, max-age=120");
+      res.setHeader("Vary", "Accept-Encoding");
+
+      const acceptEncoding = req.headers["accept-encoding"] || "";
+      if (
+        typeof acceptEncoding === "string" &&
+        acceptEncoding.includes("gzip")
+      ) {
+        const jsonPayload = Buffer.from(JSON.stringify(videoInfo));
+        if (jsonPayload.byteLength > 1024) {
+          const compressed = await gzipAsync(jsonPayload, { level: 6 });
+          res.setHeader("Content-Encoding", "gzip");
+          res.setHeader("Content-Type", "application/json; charset=utf-8");
+          res.setHeader("Content-Length", compressed.byteLength);
+          res.end(compressed);
+          return;
+        }
+      }
+
       res.json(videoInfo);
     } catch (error) {
       console.error("Error fetching video info:", error);
@@ -114,11 +138,11 @@ export class VideoController {
       );
       filePathToCleanup = filePath;
 
-      if (!fs.existsSync(filePath)) {
+      const stat = await fsp.stat(filePath).catch(() => null);
+      if (!stat || !stat.isFile()) {
         throw new Error("File was downloaded but no longer exists");
       }
 
-      const stat = fs.statSync(filePath);
       const ext = path.extname(filename).toLowerCase();
       const contentType = MIME_TYPES[ext] || "application/octet-stream";
 
@@ -127,7 +151,9 @@ export class VideoController {
       res.setHeader("Content-Length", stat.size);
       res.setHeader("X-Content-Type-Options", "nosniff");
 
-      const fileStream = fs.createReadStream(filePath);
+      const fileStream = fs.createReadStream(filePath, {
+        highWaterMark: STREAM_HIGH_WATER_MARK,
+      });
 
       res.on("close", () => {
         if (!fileStream.destroyed) {
