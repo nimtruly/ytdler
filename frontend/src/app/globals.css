@@ -14,7 +14,7 @@
     --popover-foreground: 222.2 84% 4.9%;
 
     /* Emerald 600 for Primary */
-    --primary: 158 82% 34%; 
+    --primary: 158 82% 34%;
     --primary-foreground: 210 40% 98%;
 
     --secondary: 210 40% 96.1%;
@@ -43,14 +43,12 @@
   }
   body {
     @apply bg-background text-foreground antialiased;
-    /* Subtle gradient background */
-    background-image: linear-gradient(to bottom right, #f9fafb, #fbfffb, #f3f4f6); 
-    background-attachment: fixed;
+    background-image: linear-gradient(to bottom right, #f9fafb, #fbfffb, #f3f4f6);
   }
 }
 
 .glass {
-  background: rgba(255, 255, 255, 0.7);
+  background: rgba(255, 255, 255, 0.72);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
   border: 1px solid rgba(255, 255, 255, 0.4);

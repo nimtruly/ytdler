@@ -1,15 +1,28 @@
 "use client"
 
-import { useState } from "react"
+import { useCallback, useState } from "react"
+import dynamic from "next/dynamic"
 import { motion, AnimatePresence } from "framer-motion"
 import { HeroSection } from "@/components/features/HeroSection"
-import { VideoPreview } from "@/components/features/VideoPreview"
-import { DownloadPanel } from "@/components/features/DownloadPanel"
 import { Button } from "@/components/ui/button"
+import { Skeleton } from "@/components/ui/skeleton"
 import { ArrowLeft } from "lucide-react"
 import { toast } from "react-hot-toast"
 import { VideoService } from "@/services/video.service"
 import type { VideoInfo } from "@/types/video.types"
+
+const loadVideoPreview = () =>
+  import("@/components/features/VideoPreview").then((m) => m.VideoPreview)
+const loadDownloadPanel = () =>
+  import("@/components/features/DownloadPanel").then((m) => m.DownloadPanel)
+
+const VideoPreview = dynamic(loadVideoPreview, {
+  loading: () => <Skeleton className="h-[420px] w-full rounded-3xl" />,
+})
+
+const DownloadPanel = dynamic(loadDownloadPanel, {
+  loading: () => <Skeleton className="h-[420px] w-full rounded-3xl" />,
+})
 
 export default function Home() {
   const [videoUrl, setVideoUrl] = useState("")
@@ -18,8 +31,14 @@ export default function Home() {
   const [isDownloading, setIsDownloading] = useState(false)
   const [step, setStep] = useState<"hero" | "result">("hero")
 
+  const prefetchResultChunks = useCallback(() => {
+    void loadVideoPreview()
+    void loadDownloadPanel()
+  }, [])
+
   const fetchVideoInfo = async (url: string) => {
     const trimmedUrl = url.trim()
+    prefetchResultChunks()
     setIsLoading(true)
     const loadingToast = toast.loading("Fetching video details...")
 
@@ -63,13 +82,11 @@ export default function Home() {
         suffix,
       })
 
-      // Trigger native browser download using a hidden iframe
       const iframe = document.createElement("iframe")
       iframe.style.display = "none"
       iframe.src = downloadUrl
       document.body.appendChild(iframe)
 
-      // Keep iframe alive long enough for large server-side merges before removing
       setTimeout(() => {
         iframe.remove()
       }, 5 * 60 * 1000)
@@ -79,7 +96,7 @@ export default function Home() {
     } finally {
       setTimeout(() => {
         setIsDownloading(false)
-      }, 1000)
+      }, 800)
     }
   }
 
@@ -92,8 +109,8 @@ export default function Home() {
   return (
     <main className="relative min-h-screen w-full overflow-hidden bg-gradient-to-br from-gray-50 via-white to-emerald-50/30 font-sans text-gray-900 selection:bg-emerald-100 selection:text-emerald-900">
       {/* Decorative Blob */}
-      <div className="pointer-events-none absolute top-0 right-0 -z-10 h-[500px] w-[500px] rounded-full bg-gradient-to-b from-emerald-100/40 to-transparent blur-3xl" />
-      <div className="pointer-events-none absolute bottom-0 left-0 -z-10 h-[500px] w-[500px] rounded-full bg-gradient-to-t from-gray-100/40 to-transparent blur-3xl" />
+      <div className="pointer-events-none absolute top-0 right-0 -z-10 h-[420px] w-[420px] rounded-full bg-gradient-to-b from-emerald-100/40 to-transparent blur-2xl" />
+      <div className="pointer-events-none absolute bottom-0 left-0 -z-10 h-[420px] w-[420px] rounded-full bg-gradient-to-t from-gray-100/40 to-transparent blur-2xl" />
 
       <div className="container mx-auto px-4 py-8 md:py-16">
         <AnimatePresence mode="wait">
@@ -101,15 +118,16 @@ export default function Home() {
             <HeroSection
               key="hero"
               onVideoUrlSubmit={fetchVideoInfo}
+              onPrefetch={prefetchResultChunks}
               isLoading={isLoading}
             />
           ) : (
             <motion.div
               key="result"
-              initial={{ opacity: 0, y: 20 }}
+              initial={{ opacity: 0, y: 12 }}
               animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -20 }}
-              transition={{ duration: 0.5, type: "spring", stiffness: 100 }}
+              exit={{ opacity: 0, y: -12 }}
+              transition={{ duration: 0.25 }}
               className="mx-auto max-w-6xl"
             >
               <div className="mb-8">

@@ -2,6 +2,7 @@ import YTDlpWrap from "yt-dlp-wrap";
 import crypto from "crypto";
 import path from "path";
 import fs from "fs";
+import fsp from "fs/promises";
 import { VideoInfo, VideoFormat } from "../types/video.types";
 
 const ALLOWED_YOUTUBE_HOSTS = new Set([
@@ -16,6 +17,10 @@ const ALLOWED_YOUTUBE_HOSTS = new Set([
 const INFO_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
 const INFO_CACHE_MAX_ENTRIES = 100;
 const STALE_FILE_MAX_AGE_MS = 60 * 60 * 1000; // 1 hour
+const CONCURRENT_FRAGMENTS = String(
+  Math.max(1, Math.min(16, Number(process.env.YT_DLP_CONCURRENT_FRAGMENTS) || 8)),
+);
+const HTTP_CHUNK_SIZE = process.env.YT_DLP_HTTP_CHUNK_SIZE || "10M";
 
 interface CacheEntry<T> {
   value: T;
@@ -29,6 +34,7 @@ export class YouTubeService {
   private initialized: boolean = false;
   private initPromise: Promise<void> | null = null;
   private infoCache = new Map<string, CacheEntry<VideoInfo>>();
+  private inflightInfo = new Map<string, Promise<VideoInfo>>();
 
   constructor() {
     const binaryName = process.platform === "win32" ? "yt-dlp.exe" : "yt-dlp";
@@ -36,29 +42,31 @@ export class YouTubeService {
     this.ytDlp = new YTDlpWrap(this.ytDlpPath);
     this.downloadsDir = path.join(process.cwd(), "downloads");
 
-    this.cleanupStaleDownloads();
+    void this.cleanupStaleDownloads();
     const cleanupTimer = setInterval(
-      () => this.cleanupStaleDownloads(),
+      () => void this.cleanupStaleDownloads(),
       30 * 60 * 1000,
     );
     cleanupTimer.unref();
   }
 
-  private cleanupStaleDownloads(): void {
+  private async cleanupStaleDownloads(): Promise<void> {
     try {
-      if (!fs.existsSync(this.downloadsDir)) return;
+      const entries = await fsp.readdir(this.downloadsDir).catch(() => []);
       const now = Date.now();
-      for (const entry of fs.readdirSync(this.downloadsDir)) {
-        const fullPath = path.join(this.downloadsDir, entry);
-        try {
-          const stat = fs.statSync(fullPath);
-          if (stat.isFile() && now - stat.mtimeMs > STALE_FILE_MAX_AGE_MS) {
-            fs.unlinkSync(fullPath);
+      await Promise.all(
+        entries.map(async (entry) => {
+          const fullPath = path.join(this.downloadsDir, entry);
+          try {
+            const stat = await fsp.stat(fullPath);
+            if (stat.isFile() && now - stat.mtimeMs > STALE_FILE_MAX_AGE_MS) {
+              await fsp.unlink(fullPath);
+            }
+          } catch {
+            // Ignore files removed concurrently
           }
-        } catch {
-          // Ignore files removed concurrently
-        }
-      }
+        }),
+      );
     } catch (error) {
       console.error("Failed to sweep stale downloads:", error);
     }
@@ -70,13 +78,10 @@ export class YouTubeService {
 
     this.initPromise = (async () => {
       const binDir = path.join(process.cwd(), "bin");
-      if (!fs.existsSync(binDir)) {
-        fs.mkdirSync(binDir, { recursive: true });
-      }
-
-      if (!fs.existsSync(this.downloadsDir)) {
-        fs.mkdirSync(this.downloadsDir, { recursive: true });
-      }
+      await Promise.all([
+        fsp.mkdir(binDir, { recursive: true }),
+        fsp.mkdir(this.downloadsDir, { recursive: true }),
+      ]);
 
       if (!fs.existsSync(this.ytDlpPath)) {
         console.log("Downloading yt-dlp binary...");
@@ -98,22 +103,46 @@ export class YouTubeService {
     return this.initPromise;
   }
 
-  private getCachedInfo(url: string): VideoInfo | null {
-    const entry = this.infoCache.get(url);
+  extractVideoId(url: string): string | null {
+    try {
+      const parsed = new URL(this.normalizeUrl(url));
+      const host = parsed.hostname.toLowerCase();
+      if (host === "youtu.be" || host === "www.youtu.be") {
+        const id = parsed.pathname.split("/").filter(Boolean)[0];
+        return id && /^[a-zA-Z0-9_-]{11}$/.test(id) ? id : null;
+      }
+      const vParam = parsed.searchParams.get("v");
+      if (vParam && /^[a-zA-Z0-9_-]{11}$/.test(vParam)) return vParam;
+
+      const match = parsed.pathname.match(
+        /^\/(?:shorts|embed|live)\/([a-zA-Z0-9_-]{11})/,
+      );
+      return match ? match[1] : null;
+    } catch {
+      return null;
+    }
+  }
+
+  private getCacheKey(url: string): string {
+    return this.extractVideoId(url) || this.normalizeUrl(url);
+  }
+
+  private getCachedInfo(cacheKey: string): VideoInfo | null {
+    const entry = this.infoCache.get(cacheKey);
     if (!entry) return null;
     if (Date.now() > entry.expiresAt) {
-      this.infoCache.delete(url);
+      this.infoCache.delete(cacheKey);
       return null;
     }
     return entry.value;
   }
 
-  private setCachedInfo(url: string, info: VideoInfo): void {
+  private setCachedInfo(cacheKey: string, info: VideoInfo): void {
     if (this.infoCache.size >= INFO_CACHE_MAX_ENTRIES) {
       const oldestKey = this.infoCache.keys().next().value;
       if (oldestKey) this.infoCache.delete(oldestKey);
     }
-    this.infoCache.set(url, {
+    this.infoCache.set(cacheKey, {
       value: info,
       expiresAt: Date.now() + INFO_CACHE_TTL_MS,
     });
@@ -131,53 +160,69 @@ export class YouTubeService {
 
   async getVideoInfo(url: string): Promise<VideoInfo> {
     const normalizedUrl = this.normalizeUrl(url);
-    const cached = this.getCachedInfo(normalizedUrl);
+    const cacheKey = this.getCacheKey(normalizedUrl);
+
+    const cached = this.getCachedInfo(cacheKey);
     if (cached) return cached;
 
-    await this.ensureYtDlpExists();
+    // Deduplicate concurrent lookups for the same video
+    const inflight = this.inflightInfo.get(cacheKey);
+    if (inflight) return inflight;
 
-    try {
-      const info = await this.ytDlp.getVideoInfo([
-        "--no-playlist",
-        "--js-runtimes",
-        "node",
-        "--",
-        normalizedUrl,
-      ]);
+    const promise = (async (): Promise<VideoInfo> => {
+      await this.ensureYtDlpExists();
 
-      const formats: VideoFormat[] = (info.formats || [])
-        .filter(
-          (f: any) => f.ext && (f.vcodec !== "none" || f.acodec !== "none"),
-        )
-        .map((f: any) => ({
-          formatId: f.format_id,
-          ext: f.ext,
-          resolution: f.resolution || (f.height ? `${f.height}p` : "audio"),
-          filesize: f.filesize ?? f.filesize_approx,
-          formatNote: f.format_note,
-          vcodec: f.vcodec,
-          acodec: f.acodec,
-        }));
+      try {
+        const info = await this.ytDlp.getVideoInfo([
+          "--no-playlist",
+          "--no-warnings",
+          "--socket-timeout",
+          "15",
+          "--js-runtimes",
+          "node",
+          "--",
+          normalizedUrl,
+        ]);
 
-      const result: VideoInfo = {
-        id: info.id,
-        title: info.title,
-        duration: info.duration,
-        thumbnail: info.thumbnail,
-        author: info.uploader || info.channel || "Unknown Channel",
-        description: info.description,
-        viewCount: info.view_count,
-        uploadDate: info.upload_date,
-        formats,
-      };
+        const formats: VideoFormat[] = (info.formats || [])
+          .filter(
+            (f: any) => f.ext && (f.vcodec !== "none" || f.acodec !== "none"),
+          )
+          .map((f: any) => ({
+            formatId: f.format_id,
+            ext: f.ext,
+            resolution: f.resolution || (f.height ? `${f.height}p` : "audio"),
+            filesize: f.filesize ?? f.filesize_approx,
+            formatNote: f.format_note,
+            vcodec: f.vcodec,
+            acodec: f.acodec,
+          }));
 
-      this.setCachedInfo(normalizedUrl, result);
-      return result;
-    } catch (error) {
-      throw new Error(
-        `Failed to fetch video info: ${error instanceof Error ? error.message : "Unknown error"}`,
-      );
-    }
+        const result: VideoInfo = {
+          id: info.id,
+          title: info.title,
+          duration: info.duration,
+          thumbnail: info.thumbnail,
+          author: info.uploader || info.channel || "Unknown Channel",
+          description: info.description,
+          viewCount: info.view_count,
+          uploadDate: info.upload_date,
+          formats,
+        };
+
+        this.setCachedInfo(cacheKey, result);
+        return result;
+      } catch (error) {
+        throw new Error(
+          `Failed to fetch video info: ${error instanceof Error ? error.message : "Unknown error"}`,
+        );
+      }
+    })().finally(() => {
+      this.inflightInfo.delete(cacheKey);
+    });
+
+    this.inflightInfo.set(cacheKey, promise);
+    return promise;
   }
 
   private async resolveSuffix(
@@ -260,10 +305,27 @@ export class YouTubeService {
         "--output",
         outputTemplate,
         "--no-playlist",
+        "--no-warnings",
         "--restrict-filenames",
+        "--concurrent-fragments",
+        CONCURRENT_FRAGMENTS,
+        "--http-chunk-size",
+        HTTP_CHUNK_SIZE,
+        "--buffer-size",
+        "16K",
+        "--socket-timeout",
+        "15",
+        "--retries",
+        "3",
+        "--fragment-retries",
+        "3",
         "--js-runtimes",
         "node",
       ];
+
+      if (process.env.YT_DLP_FORCE_IPV4 === "true") {
+        args.push("--force-ipv4");
+      }
 
       if (formatId) {
         args.push("--format", `${formatId}+bestaudio/best`);
@@ -296,23 +358,27 @@ export class YouTubeService {
       console.log("Starting download job:", jobId);
       await this.ytDlp.execPromise(args);
 
-      const files = fs
-        .readdirSync(this.downloadsDir)
-        .filter(
-          (name) =>
-            name.startsWith(`${jobId}_`) &&
-            !name.endsWith(".part") &&
-            !name.endsWith(".ytdl"),
+      const dirEntries = await fsp.readdir(this.downloadsDir);
+      const matchingNames = dirEntries.filter(
+        (name) =>
+          name.startsWith(`${jobId}_`) &&
+          !name.endsWith(".part") &&
+          !name.endsWith(".ytdl"),
+      );
+
+      const files = (
+        await Promise.all(
+          matchingNames.map(async (filename) => {
+            const fullPath = path.join(this.downloadsDir, filename);
+            const stat = await fsp.stat(fullPath);
+            return {
+              filename,
+              path: fullPath,
+              time: stat.mtimeMs,
+            };
+          }),
         )
-        .map((filename) => {
-          const fullPath = path.join(this.downloadsDir, filename);
-          return {
-            filename,
-            path: fullPath,
-            time: fs.statSync(fullPath).mtimeMs,
-          };
-        })
-        .sort((a, b) => b.time - a.time);
+      ).sort((a, b) => b.time - a.time);
 
       if (files.length === 0) {
         throw new Error("Download completed but output file was not found");
@@ -329,8 +395,7 @@ export class YouTubeService {
         filename: cleanFilename,
       };
     } catch (error) {
-      // Remove any partial files created for this failed job
-      this.cleanupJobFiles(jobId);
+      void this.cleanupJobFiles(jobId);
       console.error("Download error:", error);
       throw new Error(
         `Failed to download video: ${error instanceof Error ? error.message : "Unknown error"}`,
@@ -338,14 +403,16 @@ export class YouTubeService {
     }
   }
 
-  private cleanupJobFiles(jobId: string): void {
+  private async cleanupJobFiles(jobId: string): Promise<void> {
     try {
-      if (!fs.existsSync(this.downloadsDir)) return;
-      for (const name of fs.readdirSync(this.downloadsDir)) {
-        if (name.startsWith(`${jobId}_`)) {
-          fs.unlink(path.join(this.downloadsDir, name), () => {});
-        }
-      }
+      const entries = await fsp.readdir(this.downloadsDir).catch(() => []);
+      await Promise.all(
+        entries
+          .filter((name) => name.startsWith(`${jobId}_`))
+          .map((name) =>
+            fsp.unlink(path.join(this.downloadsDir, name)).catch(() => {}),
+          ),
+      );
     } catch {
       // Best-effort cleanup
     }

@@ -94,12 +94,12 @@ export function DownloadPanel({
 
   return (
     <motion.div
-      initial={{ opacity: 0, x: 20 }}
+      initial={{ opacity: 0, x: 12 }}
       animate={{ opacity: 1, x: 0 }}
-      transition={{ duration: 0.5, delay: 0.2 }}
+      transition={{ duration: 0.22, delay: 0.05 }}
       className="h-full"
     >
-      <Card className="h-full border-0 bg-white/80 shadow-2xl backdrop-blur-3xl">
+      <Card className="h-full border-0 bg-white/85 shadow-2xl backdrop-blur-xl">
         <CardHeader className="pb-4">
           <CardTitle className="text-2xl font-bold">Download Options</CardTitle>
         </CardHeader>

@@ -29,12 +29,12 @@ export function VideoPreview({ video }: VideoPreviewProps) {
 
   return (
     <motion.div
-      initial={{ opacity: 0, x: -20 }}
+      initial={{ opacity: 0, x: -12 }}
       animate={{ opacity: 1, x: 0 }}
-      transition={{ duration: 0.5 }}
+      transition={{ duration: 0.22 }}
       className="h-full"
     >
-      <Card className="h-full overflow-hidden border-0 bg-white/80 shadow-2xl backdrop-blur-3xl">
+      <Card className="h-full overflow-hidden border-0 bg-white/85 shadow-2xl backdrop-blur-xl">
         <CardContent className="p-6">
           <div className="relative aspect-video w-full overflow-hidden rounded-2xl bg-gray-100 shadow-lg">
             <img
