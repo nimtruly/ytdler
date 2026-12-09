@@ -4,18 +4,47 @@ import {
   ErrorResponse,
 } from "../types/video.types";
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001";
+const API_BASE_URL =
+  process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001";
+
+const ALLOWED_YOUTUBE_HOSTS = new Set([
+  "youtube.com",
+  "www.youtube.com",
+  "m.youtube.com",
+  "music.youtube.com",
+  "youtu.be",
+  "www.youtu.be",
+]);
 
 export class VideoService {
-  static async getVideoInfo(url: string): Promise<VideoInfo> {
+  static getDownloadUrl(request: DownloadRequest): string {
+    const params = new URLSearchParams({ url: request.url });
+    if (request.formatId) params.set("formatId", request.formatId);
+    if (request.format) params.set("format", request.format);
+    if (request.quality) params.set("quality", request.quality);
+    if (request.suffix) params.set("suffix", request.suffix);
+    return `${API_BASE_URL}/api/video/download?${params.toString()}`;
+  }
+
+  static async getVideoInfo(
+    url: string,
+    signal?: AbortSignal,
+  ): Promise<VideoInfo> {
     try {
       const response = await fetch(
         `${API_BASE_URL}/api/video/info?url=${encodeURIComponent(url)}`,
+        { signal },
       );
 
       if (!response.ok) {
-        const error: ErrorResponse = await response.json();
-        throw new Error(error.error || "Failed to fetch video info");
+        let message = "Failed to fetch video info";
+        try {
+          const error: ErrorResponse = await response.json();
+          message = error.error || error.details || message;
+        } catch {
+          // Response body was not JSON
+        }
+        throw new Error(message);
       }
 
       return await response.json();
@@ -38,68 +67,59 @@ export class VideoService {
         body: JSON.stringify(request),
       });
 
-      // Check content type to determine if it's an error or file
       const contentType = response.headers.get("Content-Type") || "";
 
       if (!response.ok) {
-        // It's an error response
         if (contentType.includes("application/json")) {
           const error: ErrorResponse = await response.json();
           throw new Error(
             error.error || error.details || "Failed to download video",
           );
-        } else {
-          throw new Error(`Download failed with status: ${response.status}`);
         }
+        throw new Error(`Download failed with status: ${response.status}`);
       }
 
-      // If content type is JSON even with 200 status, it's likely an error
       if (contentType.includes("application/json")) {
         const data = await response.json();
         if (data.error) {
           throw new Error(data.error);
         }
-        // Old API format that returned JSON
         return { message: data.message || "Download completed" };
       }
 
-      // It's a file download - get the filename from Content-Disposition header
       const contentDisposition = response.headers.get("Content-Disposition");
       let filename = "video.mp4";
 
       if (contentDisposition) {
-        const filenameMatch = contentDisposition.match(
-          /filename[^;=\n]*=["']?([^"';\n]*)["']?/,
+        const utf8Match = contentDisposition.match(
+          /filename\*=UTF-8''([^;\n]+)/i,
         );
-        if (filenameMatch && filenameMatch[1]) {
-          filename = decodeURIComponent(filenameMatch[1]);
+        const asciiMatch = contentDisposition.match(
+          /filename=["']?([^"';\n]+)["']?/i,
+        );
+        if (utf8Match?.[1]) {
+          filename = decodeURIComponent(utf8Match[1]);
+        } else if (asciiMatch?.[1]) {
+          filename = decodeURIComponent(asciiMatch[1]);
         }
       }
 
-      console.log("Downloading file:", filename);
-
-      // Download the file
       const blob = await response.blob();
-      console.log("Blob size:", blob.size, "bytes");
-
       if (blob.size === 0) {
         throw new Error("Downloaded file is empty");
       }
 
-      // Create download link and trigger download
-      const url = window.URL.createObjectURL(blob);
+      const objectUrl = window.URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.style.display = "none";
-      a.href = url;
+      a.href = objectUrl;
       a.download = filename;
       document.body.appendChild(a);
       a.click();
 
-      // Clean up after a short delay
       setTimeout(() => {
-        window.URL.revokeObjectURL(url);
-        document.body.removeChild(a);
-        console.log("Download cleanup completed");
+        window.URL.revokeObjectURL(objectUrl);
+        a.remove();
       }, 100);
 
       return { message: "Download completed successfully" };
@@ -112,7 +132,21 @@ export class VideoService {
   }
 
   static validateUrl(url: string): boolean {
-    const youtubeRegex = /^(https?:\/\/)?(www\.)?(youtube\.com|youtu\.be)\/.+$/;
-    return youtubeRegex.test(url);
+    try {
+      const trimmed = url.trim();
+      const withScheme = /^https?:\/\//i.test(trimmed)
+        ? trimmed
+        : `https://${trimmed}`;
+      const parsed = new URL(withScheme);
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+        return false;
+      }
+      if (!ALLOWED_YOUTUBE_HOSTS.has(parsed.hostname.toLowerCase())) {
+        return false;
+      }
+      return parsed.pathname.length > 1;
+    } catch {
+      return false;
+    }
   }
 }

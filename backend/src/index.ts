@@ -1,46 +1,67 @@
-import express, { Application, Request, Response } from 'express';
-import cors from 'cors';
-import dotenv from 'dotenv';
-import videoRoutes from './routes/video.routes';
-import path from 'path';
-import fs from 'fs';
+import express, { Application, NextFunction, Request, Response } from "express";
+import cors from "cors";
+import dotenv from "dotenv";
+import videoRoutes from "./routes/video.routes";
+import path from "path";
+import fs from "fs";
 
 dotenv.config();
 
 const app: Application = express();
 const PORT = process.env.PORT || 3001;
+const isProd = process.env.NODE_ENV === "production";
+
+app.disable("x-powered-by");
 
 // Create downloads directory if it doesn't exist
-const downloadsDir = path.join(process.cwd(), 'downloads');
+const downloadsDir = path.join(process.cwd(), "downloads");
 if (!fs.existsSync(downloadsDir)) {
   fs.mkdirSync(downloadsDir, { recursive: true });
 }
 
-// Middleware
-app.use(cors());
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
+// Configure CORS (comma-separated CORS_ORIGIN in production, permissive by default)
+const allowedOrigins = process.env.CORS_ORIGIN
+  ? process.env.CORS_ORIGIN.split(",").map((o) => o.trim()).filter(Boolean)
+  : true;
+
+app.use(
+  cors({
+    origin: allowedOrigins,
+    exposedHeaders: ["Content-Disposition", "Content-Length"],
+  }),
+);
+app.use(express.json({ limit: "64kb" }));
+app.use(express.urlencoded({ extended: true, limit: "64kb" }));
+
+// Health check for hosting platforms (Render, Railway, Docker, etc.)
+app.get("/health", (_req: Request, res: Response) => {
+  res.json({
+    status: "ok",
+    uptime: Math.floor(process.uptime()),
+  });
+});
 
 // Routes
-app.get('/', (req: Request, res: Response) => {
+app.get("/", (_req: Request, res: Response) => {
   res.json({
-    message: 'YouTube Downloader API',
-    version: '1.0.0',
+    message: "YouTube Downloader API",
+    version: "1.0.0",
     endpoints: {
-      getInfo: 'GET /api/video/info?url=<youtube_url>',
-      download: 'POST /api/video/download',
+      health: "GET /health",
+      getInfo: "GET /api/video/info?url=<youtube_url>",
+      download: "GET|POST /api/video/download",
     },
   });
 });
 
-app.use('/api/video', videoRoutes);
+app.use("/api/video", videoRoutes);
 
 // Error handling middleware
-app.use((err: Error, req: Request, res: Response, next: Function) => {
+app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
   console.error(err.stack);
   res.status(500).json({
-    error: 'Something went wrong!',
-    details: err.message,
+    error: "Something went wrong!",
+    ...(isProd ? {} : { details: err.message }),
   });
 });
 

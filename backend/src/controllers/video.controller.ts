@@ -1,7 +1,30 @@
 import { Request, Response } from "express";
-import { YouTubeService } from "../services/youtube.service";
-import { DownloadRequest, ErrorResponse } from "../types/video.types";
+import path from "path";
 import fs from "fs";
+import { YouTubeService } from "../services/youtube.service";
+import { ErrorResponse } from "../types/video.types";
+
+const MIME_TYPES: Record<string, string> = {
+  ".mp4": "video/mp4",
+  ".webm": "video/webm",
+  ".mkv": "video/x-matroska",
+  ".mp3": "audio/mpeg",
+  ".m4a": "audio/mp4",
+  ".ogg": "audio/ogg",
+  ".opus": "audio/opus",
+  ".wav": "audio/wav",
+};
+
+function buildContentDisposition(filename: string): string {
+  const asciiFallback = filename
+    .replace(/[^\x20-\x7E]/g, "_")
+    .replace(/["\\]/g, "_");
+  const utf8Encoded = encodeURIComponent(filename).replace(
+    /['()*]/g,
+    (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
+  return `attachment; filename="${asciiFallback}"; filename*=UTF-8''${utf8Encoded}`;
+}
 
 export class VideoController {
   private youtubeService: YouTubeService;
@@ -29,6 +52,7 @@ export class VideoController {
       }
 
       const videoInfo = await this.youtubeService.getVideoInfo(url);
+      res.setHeader("Cache-Control", "private, max-age=120");
       res.json(videoInfo);
     } catch (error) {
       console.error("Error fetching video info:", error);
@@ -40,13 +64,36 @@ export class VideoController {
   };
 
   downloadVideo = async (req: Request, res: Response): Promise<void> => {
-    try {
-      const url = (req.body?.url || req.query.url) as string;
-      const formatId = (req.body?.formatId || req.query.formatId) as string | undefined;
-      const format = (req.body?.format || req.query.format) as string | undefined;
-      const quality = (req.body?.quality || req.query.quality) as string | undefined;
+    let filePathToCleanup: string | null = null;
+    let cleanedUp = false;
 
-      if (!url) {
+    const cleanupFile = () => {
+      if (cleanedUp || !filePathToCleanup) return;
+      cleanedUp = true;
+      const target = filePathToCleanup;
+      fs.unlink(target, (err) => {
+        if (err && err.code !== "ENOENT") {
+          console.error("Error deleting temporary file:", err);
+        }
+      });
+    };
+
+    try {
+      const url = (req.body?.url || req.query.url) as string | undefined;
+      const formatId = (req.body?.formatId || req.query.formatId) as
+        | string
+        | undefined;
+      const format = (req.body?.format || req.query.format) as
+        | string
+        | undefined;
+      const quality = (req.body?.quality || req.query.quality) as
+        | string
+        | undefined;
+      const suffix = (req.body?.suffix || req.query.suffix) as
+        | string
+        | undefined;
+
+      if (!url || typeof url !== "string") {
         res.status(400).json({
           error: "URL is required",
         } as ErrorResponse);
@@ -63,55 +110,50 @@ export class VideoController {
       console.log("Download request for URL:", url);
       const { filePath, filename } = await this.youtubeService.downloadVideo(
         url,
-        { formatId, format, quality },
+        { formatId, format, quality, suffix },
       );
-      console.log("File ready for streaming:", filePath);
+      filePathToCleanup = filePath;
 
-      // Verify file exists
       if (!fs.existsSync(filePath)) {
         throw new Error("File was downloaded but no longer exists");
       }
 
-      // Get file size for Content-Length header
       const stat = fs.statSync(filePath);
+      const ext = path.extname(filename).toLowerCase();
+      const contentType = MIME_TYPES[ext] || "application/octet-stream";
 
-      // Set headers for file download
-      res.setHeader(
-        "Content-Disposition",
-        `attachment; filename="${encodeURIComponent(filename)}"`,
-      );
-      res.setHeader("Content-Type", "application/octet-stream");
+      res.setHeader("Content-Disposition", buildContentDisposition(filename));
+      res.setHeader("Content-Type", contentType);
       res.setHeader("Content-Length", stat.size);
+      res.setHeader("X-Content-Type-Options", "nosniff");
 
-      // Stream the file to the response
       const fileStream = fs.createReadStream(filePath);
 
-      fileStream.pipe(res);
-
-      // Clean up the file after sending
-      fileStream.on("close", () => {
-        console.log("File stream closed, cleaning up...");
-        fs.unlink(filePath, (err) => {
-          if (err) console.error("Error deleting file:", err);
-          else console.log("File deleted successfully");
-        });
+      res.on("close", () => {
+        if (!fileStream.destroyed) {
+          fileStream.destroy();
+        }
+        cleanupFile();
       });
+
+      fileStream.on("close", cleanupFile);
 
       fileStream.on("error", (err) => {
         console.error("Error streaming file:", err);
+        cleanupFile();
         if (!res.headersSent) {
           res.status(500).json({
             error: "Failed to stream video file",
             details: err.message,
           } as ErrorResponse);
+        } else {
+          res.end();
         }
-        // Clean up on error
-        fs.unlink(filePath, (unlinkErr) => {
-          if (unlinkErr)
-            console.error("Error deleting file after error:", unlinkErr);
-        });
       });
+
+      fileStream.pipe(res);
     } catch (error) {
+      cleanupFile();
       console.error("Error downloading video:", error);
       if (!res.headersSent) {
         res.status(500).json({

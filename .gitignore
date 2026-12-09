@@ -1,11 +1,16 @@
 node_modules/
 dist/
 build/
+.next/
+out/
 downloads/
 bin/
 .env
+.env*.local
 *.log
+*.tsbuildinfo
 .DS_Store
 .vscode/
 .idea/
+.commandcode/
 coverage/

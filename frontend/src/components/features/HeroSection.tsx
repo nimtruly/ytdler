@@ -1,6 +1,5 @@
 "use client"
 
-import { useState } from "react"
 import { motion } from "framer-motion"
 import { Link, ArrowRight } from "lucide-react"
 import { useForm } from "react-hook-form"
@@ -8,14 +7,43 @@ import { zodResolver } from "@hookform/resolvers/zod"
 import * as z from "zod"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { VideoService } from "@/services/video.service"
 
 const schema = z.object({
-  url: z.string().url("Please enter a valid YouTube URL"),
+  url: z
+    .string()
+    .trim()
+    .min(1, "Please enter a YouTube URL")
+    .refine((val) => VideoService.validateUrl(val), {
+      message: "Please enter a valid YouTube URL (youtube.com or youtu.be)",
+    }),
 })
 
 interface HeroSectionProps {
   onVideoUrlSubmit: (url: string) => void
   isLoading: boolean
+}
+
+const container = {
+  hidden: { opacity: 0 },
+  show: {
+    opacity: 1,
+    transition: {
+      staggerChildren: 0.1,
+    },
+  },
+  exit: {
+    opacity: 0,
+    scale: 0.95,
+    transition: {
+      duration: 0.3,
+    },
+  },
+}
+
+const item = {
+  hidden: { opacity: 0, y: 20 },
+  show: { opacity: 1, y: 0 },
 }
 
 export function HeroSection({ onVideoUrlSubmit, isLoading }: HeroSectionProps) {
@@ -31,28 +59,6 @@ export function HeroSection({ onVideoUrlSubmit, isLoading }: HeroSectionProps) {
     onVideoUrlSubmit(data.url)
   }
 
-  const container = {
-    hidden: { opacity: 0 },
-    show: {
-      opacity: 1,
-      transition: {
-        staggerChildren: 0.1,
-      },
-    },
-    exit: {
-      opacity: 0,
-      scale: 0.95,
-      transition: {
-        duration: 0.3,
-      },
-    },
-  }
-
-  const item = {
-    hidden: { opacity: 0, y: 20 },
-    show: { opacity: 1, y: 0 },
-  }
-
   return (
     <motion.div
       variants={container}
@@ -63,8 +69,8 @@ export function HeroSection({ onVideoUrlSubmit, isLoading }: HeroSectionProps) {
     >
       <div className="glass relative flex w-full max-w-2xl flex-col items-center gap-8 rounded-3xl border p-8 px-6 text-center shadow-2xl md:p-12">
         {/* Background glow effect */}
-        <div className="absolute -z-10 h-64 w-64 rounded-full bg-emerald-400/20 blur-[100px]" />
-        
+        <div className="pointer-events-none absolute -z-10 h-64 w-64 rounded-full bg-emerald-400/20 blur-[100px]" />
+
         <motion.div variants={item}>
           <span className="inline-flex items-center rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold uppercase tracking-wide text-emerald-700">
             Free • No Sign Up • Fast
@@ -77,8 +83,8 @@ export function HeroSection({ onVideoUrlSubmit, isLoading }: HeroSectionProps) {
             <span className="text-emerald-600">Videos Instantly</span>
           </h1>
           <p className="mx-auto max-w-lg text-lg text-muted-foreground">
-            Paste your link below and choose your preferred quality. 
-            Download videos and audio in seconds.
+            Paste your link below and choose your preferred quality. Download
+            videos and audio in seconds.
           </p>
         </motion.div>
 
@@ -86,26 +92,32 @@ export function HeroSection({ onVideoUrlSubmit, isLoading }: HeroSectionProps) {
           variants={item}
           onSubmit={handleSubmit(onSubmit)}
           className="flex w-full flex-col gap-4"
+          noValidate
         >
-          <div className="relative w-full">
+          <div className="w-full text-left">
             <Input
               {...register("url")}
+              type="url"
+              aria-label="YouTube video URL"
+              aria-invalid={Boolean(errors.url)}
               placeholder="https://www.youtube.com/watch?v=..."
               icon={<Link className="h-5 w-5" />}
-              className={errors.url ? "border-red-500 focus-visible:ring-red-500" : ""}
+              className={
+                errors.url ? "border-red-500 focus-visible:ring-red-500" : ""
+              }
               disabled={isLoading}
               autoComplete="off"
             />
             {errors.url && (
-              <p className="absolute -bottom-6 left-2 text-sm text-red-500">
+              <p role="alert" className="mt-2 pl-2 text-sm text-red-500">
                 {errors.url.message}
               </p>
             )}
           </div>
 
-          <Button 
-            type="submit" 
-            size="lg" 
+          <Button
+            type="submit"
+            size="lg"
             className="w-full text-lg shadow-emerald-200"
             loading={isLoading}
           >
@@ -114,13 +126,13 @@ export function HeroSection({ onVideoUrlSubmit, isLoading }: HeroSectionProps) {
           </Button>
         </motion.form>
       </div>
-      
+
       {/* Footer Text */}
-      <motion.p 
+      <motion.p
         variants={item}
-        className="mt-8 text-sm text-muted-foreground opacity-50"
+        className="mt-8 text-sm text-muted-foreground opacity-60"
       >
-        Supports YouTube, Shorts, and generic video links
+        Supports YouTube, Shorts, and YouTube Music links
       </motion.p>
     </motion.div>
   )
