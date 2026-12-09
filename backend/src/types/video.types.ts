@@ -26,11 +26,15 @@ export interface VideoFormat {
   formatNote?: string;
   vcodec?: string;
   acodec?: string;
+  tbr?: number;
+  vbr?: number;
+  abr?: number;
 }
 
 export interface DownloadRequest {
   url: string;
   formatId?: string;
+  audioFormatId?: string;
   format?: string;
   quality?: string;
   container?: string;

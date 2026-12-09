@@ -284,6 +284,8 @@ export class VideoController {
       const formatId = (req.body?.formatId || req.query.formatId) as
         | string
         | undefined;
+      const audioFormatId = (req.body?.audioFormatId ||
+        req.query.audioFormatId) as string | undefined;
       const format = (req.body?.format || req.query.format) as
         | string
         | undefined;
@@ -337,6 +339,7 @@ export class VideoController {
         url,
         {
           formatId,
+          audioFormatId,
           format,
           quality,
           container,
@@ -457,6 +460,7 @@ export class VideoController {
 
       const options = {
         formatId: req.body?.formatId as string | undefined,
+        audioFormatId: req.body?.audioFormatId as string | undefined,
         format: req.body?.format as string | undefined,
         quality: req.body?.quality as string | undefined,
         container: req.body?.container as string | undefined,
@@ -474,6 +478,7 @@ export class VideoController {
       const requestKey = JSON.stringify([
         videoKey,
         options.formatId || "",
+        options.audioFormatId || "",
         options.format || "video",
         options.quality || "best",
         (options.container || "").toLowerCase(),
