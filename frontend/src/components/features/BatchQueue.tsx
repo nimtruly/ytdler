@@ -3,6 +3,7 @@
 import { useState } from "react"
 import {
   CheckCircle2,
+  ClipboardPaste,
   Download,
   ExternalLink,
   Loader2,
@@ -20,6 +21,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
+import { formatTimecode } from "@/components/features/ClipTimeline"
 import { VideoService } from "@/services/video.service"
 import type { VideoInfo } from "@/types/video.types"
 
@@ -39,16 +41,6 @@ interface BatchQueueProps {
     format: string,
     quality: string,
   ) => void
-}
-
-function formatDuration(seconds: number): string {
-  if (!Number.isFinite(seconds) || seconds <= 0) return "0:00"
-  const total = Math.floor(seconds)
-  const hrs = Math.floor(total / 3600)
-  const mins = Math.floor((total % 3600) / 60)
-  const secs = total % 60
-  const pad = (n: number) => n.toString().padStart(2, "0")
-  return hrs > 0 ? `${hrs}:${pad(mins)}:${pad(secs)}` : `${mins}:${pad(secs)}`
 }
 
 export function BatchQueue({
@@ -80,7 +72,9 @@ export function BatchQueue({
     }
 
     if (invalidCount > 0) {
-      toast.error(`Skipped ${invalidCount} invalid URL${invalidCount > 1 ? "s" : ""}`)
+      toast.error(
+        `Skipped ${invalidCount} invalid URL${invalidCount > 1 ? "s" : ""}`,
+      )
     }
 
     const existingIds = new Set(
@@ -140,7 +134,7 @@ export function BatchQueue({
 
   const triggerEntryDownload = (entry: QueueEntry) => {
     if (!entry.info) return
-    const suffix = format === "audio" ? `(${quality})` : `(${quality})`
+    const suffix = `(${quality})`
     const downloadUrl = VideoService.getDownloadUrl({
       url: entry.url,
       format,
@@ -186,26 +180,49 @@ export function BatchQueue({
   return (
     <section
       aria-labelledby="batch-queue-heading"
-      className="mx-auto w-full max-w-4xl space-y-6 py-6 md:py-10"
+      className="mx-auto w-full max-w-3xl space-y-6 pt-4 md:pt-8"
     >
-      <div className="space-y-2">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h1
           id="batch-queue-heading"
-          className="text-2xl font-bold tracking-[-0.02em] text-foreground sm:text-3xl"
+          className="text-2xl font-semibold tracking-[-0.025em] text-foreground"
         >
-          Batch Download Queue
+          Batch queue
         </h1>
-        <p className="text-sm text-muted-foreground sm:text-base">
-          Paste up to 10 YouTube links (one per line) to inspect metadata and
-          download them with shared format settings.
-        </p>
+        <span className="font-mono text-xs text-muted-foreground">
+          Up to 10 URLs
+        </span>
       </div>
 
-      <div className="surface-elevated space-y-4 rounded-2xl p-5 sm:p-6">
+      <div className="surface-quiet space-y-4 rounded-xl p-5">
         <div className="space-y-2">
-          <Label htmlFor="batch-urls-textarea" className="text-sm font-semibold">
-            YouTube URLs (one per line)
-          </Label>
+          <div className="flex items-center justify-between gap-2">
+            <Label
+              htmlFor="batch-urls-textarea"
+              className="text-xs font-medium text-muted-foreground"
+            >
+              YouTube URLs (one per line)
+            </Label>
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  const text = (await navigator.clipboard.readText()).trim()
+                  if (!text) {
+                    toast.error("Clipboard is empty")
+                    return
+                  }
+                  setRawUrls((prev) => (prev ? `${prev}\n${text}` : text))
+                } catch {
+                  toast.error("Clipboard blocked — paste with Ctrl+V")
+                }
+              }}
+              className="inline-flex items-center gap-1 rounded-md bg-background px-2 py-1 text-xs font-medium text-foreground transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <ClipboardPaste className="h-3 w-3 text-muted-foreground" aria-hidden="true" />
+              Paste
+            </button>
+          </div>
           <textarea
             id="batch-urls-textarea"
             rows={4}
@@ -214,12 +231,12 @@ export function BatchQueue({
             placeholder={
               "https://www.youtube.com/watch?v=...\nhttps://youtu.be/..."
             }
-            className="w-full resize-y rounded-xl border border-input bg-background px-4 py-3 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="w-full resize-y rounded-lg bg-background px-3.5 py-2.5 font-mono text-xs leading-relaxed text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           />
         </div>
 
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2">
             <Select
               value={format}
               onValueChange={(v) => {
@@ -228,7 +245,10 @@ export function BatchQueue({
                 setQuality(next === "audio" ? "320kbps" : "1080p")
               }}
             >
-              <SelectTrigger className="h-10 w-32 text-sm" aria-label="Batch format">
+              <SelectTrigger
+                className="h-9 w-28 bg-background text-xs"
+                aria-label="Batch format"
+              >
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -238,13 +258,16 @@ export function BatchQueue({
             </Select>
 
             <Select value={quality} onValueChange={setQuality}>
-              <SelectTrigger className="h-10 w-40 text-sm" aria-label="Batch quality">
+              <SelectTrigger
+                className="h-9 w-36 bg-background text-xs"
+                aria-label="Batch quality"
+              >
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
                 {format === "video" ? (
                   <>
-                    <SelectItem value="best">Best Available</SelectItem>
+                    <SelectItem value="best">Best available</SelectItem>
                     <SelectItem value="2160p">4K (2160p)</SelectItem>
                     <SelectItem value="1080p">1080p Full HD</SelectItem>
                     <SelectItem value="720p">720p HD</SelectItem>
@@ -252,8 +275,8 @@ export function BatchQueue({
                   </>
                 ) : (
                   <>
-                    <SelectItem value="320kbps">320kbps MP3</SelectItem>
-                    <SelectItem value="128kbps">128kbps MP3</SelectItem>
+                    <SelectItem value="320kbps">320 kbps MP3</SelectItem>
+                    <SelectItem value="128kbps">128 kbps MP3</SelectItem>
                   </>
                 )}
               </SelectContent>
@@ -264,20 +287,22 @@ export function BatchQueue({
             <Button
               type="button"
               onClick={handleAddUrls}
-              className="h-10 px-4 text-sm font-semibold"
+              size="sm"
+              className="h-9 px-4 text-xs font-semibold"
             >
-              <Plus className="mr-1.5 h-4 w-4" aria-hidden="true" />
-              Add to Queue
+              <Plus className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+              Add URLs
             </Button>
             {readyCount > 0 && (
               <Button
                 type="button"
                 variant="secondary"
+                size="sm"
                 onClick={handleDownloadAll}
-                className="h-10 px-4 text-sm font-semibold"
+                className="h-9 bg-background px-4 text-xs font-semibold"
               >
-                <Download className="mr-1.5 h-4 w-4" aria-hidden="true" />
-                Download All ({readyCount})
+                <Download className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+                Download all ({readyCount})
               </Button>
             )}
           </div>
@@ -285,9 +310,9 @@ export function BatchQueue({
       </div>
 
       {entries.length > 0 && (
-        <div className="space-y-3" aria-live="polite">
+        <div className="space-y-2.5" aria-live="polite">
           <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-foreground">
+            <h2 className="text-xs font-medium text-muted-foreground">
               Queue ({entries.length})
             </h2>
             <button
@@ -299,26 +324,26 @@ export function BatchQueue({
             </button>
           </div>
 
-          <ul className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card">
+          <ul className="space-y-1.5">
             {entries.map((entry) => (
               <li
                 key={entry.id}
-                className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between"
+                className="surface-quiet flex flex-col gap-3 rounded-xl p-3.5 sm:flex-row sm:items-center sm:justify-between"
               >
-                <div className="flex min-w-0 items-center gap-3.5">
+                <div className="flex min-w-0 items-center gap-3">
                   {entry.info?.thumbnail ? (
                     <img
                       src={entry.info.thumbnail}
                       alt={entry.info.title}
                       loading="lazy"
-                      className="h-14 w-24 shrink-0 rounded-lg bg-muted object-cover"
+                      className="h-12 w-20 shrink-0 rounded-md bg-secondary object-cover"
                     />
                   ) : (
-                    <div className="flex h-14 w-24 shrink-0 items-center justify-center rounded-lg bg-muted">
+                    <div className="flex h-12 w-20 shrink-0 items-center justify-center rounded-md bg-secondary">
                       {entry.status === "loading" ? (
-                        <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+                        <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
                       ) : (
-                        <AlertCircle className="h-5 w-5 text-destructive" />
+                        <AlertCircle className="h-4 w-4 text-destructive" />
                       )}
                     </div>
                   )}
@@ -326,23 +351,23 @@ export function BatchQueue({
                   <div className="min-w-0 flex-1">
                     {entry.info ? (
                       <>
-                        <p className="truncate text-sm font-semibold text-foreground">
+                        <p className="truncate text-sm font-medium text-foreground">
                           {entry.info.title}
                         </p>
-                        <p className="mt-0.5 text-xs text-muted-foreground tabular-nums">
-                          {entry.info.author} · {formatDuration(entry.info.duration)}
+                        <p className="mt-0.5 font-mono text-xs text-muted-foreground tabular-nums">
+                          {entry.info.author} · {formatTimecode(entry.info.duration)}
                         </p>
                       </>
                     ) : entry.status === "loading" ? (
-                      <p className="truncate text-sm text-muted-foreground">
-                        Inspecting {entry.url}...
+                      <p className="truncate font-mono text-xs text-muted-foreground">
+                        Loading {entry.url}...
                       </p>
                     ) : (
                       <>
-                        <p className="truncate text-sm font-medium text-destructive">
+                        <p className="truncate text-xs font-medium text-destructive">
                           {entry.error || "Failed to load video"}
                         </p>
-                        <p className="truncate text-xs text-muted-foreground">
+                        <p className="truncate font-mono text-xs text-muted-foreground">
                           {entry.url}
                         </p>
                       </>
@@ -350,7 +375,7 @@ export function BatchQueue({
                   </div>
                 </div>
 
-                <div className="flex shrink-0 items-center gap-1.5 self-end sm:self-center">
+                <div className="flex shrink-0 items-center gap-1 self-end sm:self-center">
                   {entry.info && (
                     <>
                       <Button
@@ -358,18 +383,18 @@ export function BatchQueue({
                         variant="ghost"
                         size="sm"
                         onClick={() => onSelectVideo(entry.url, entry.info!)}
-                        className="h-9 px-2.5 text-xs"
-                        title="Open full options"
+                        className="h-8 px-2.5 text-xs"
+                        title="Open full export options"
                       >
                         <ExternalLink className="mr-1 h-3.5 w-3.5" aria-hidden="true" />
-                        Inspect
+                        Open
                       </Button>
                       <Button
                         type="button"
                         size="sm"
                         onClick={() => triggerEntryDownload(entry)}
                         disabled={entry.status === "downloading"}
-                        className="h-9 px-3 text-xs"
+                        className="h-8 px-3 text-xs"
                       >
                         {entry.status === "downloading" ? (
                           <>
@@ -379,7 +404,7 @@ export function BatchQueue({
                         ) : (
                           <>
                             <Download className="mr-1 h-3.5 w-3.5" aria-hidden="true" />
-                            Download
+                            Save
                           </>
                         )}
                       </Button>
@@ -391,9 +416,9 @@ export function BatchQueue({
                     size="icon"
                     onClick={() => removeEntry(entry.id)}
                     aria-label="Remove from queue"
-                    className="h-9 w-9 text-muted-foreground hover:text-destructive"
+                    className="h-8 w-8 text-muted-foreground hover:text-destructive"
                   >
-                    <Trash2 className="h-4 w-4" aria-hidden="true" />
+                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                   </Button>
                 </div>
               </li>
