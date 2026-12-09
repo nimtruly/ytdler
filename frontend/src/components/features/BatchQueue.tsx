@@ -333,9 +333,22 @@ export function BatchQueue({
                 <div className="flex min-w-0 items-center gap-3">
                   {entry.info?.thumbnail ? (
                     <img
-                      src={entry.info.thumbnail}
+                      src={VideoService.getOptimizedThumbnail(
+                        entry.info.id,
+                        "thumb",
+                        entry.info.thumbnail,
+                      )}
+                      onError={(e) => {
+                        if (
+                          entry.info?.thumbnail &&
+                          e.currentTarget.src !== entry.info.thumbnail
+                        ) {
+                          e.currentTarget.src = entry.info.thumbnail
+                        }
+                      }}
                       alt={entry.info.title}
                       loading="lazy"
+                      decoding="async"
                       className="h-12 w-20 shrink-0 rounded-md bg-secondary object-cover"
                     />
                   ) : (
