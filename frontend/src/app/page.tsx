@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import dynamic from "next/dynamic"
 import { ArrowLeft } from "lucide-react"
 import { toast } from "react-hot-toast"
@@ -16,7 +16,12 @@ import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useDownloadHistory } from "@/hooks/useDownloadHistory"
 import { RateLimitError, VideoService } from "@/services/video.service"
-import type { DownloadRequest, HistoryItem, VideoInfo } from "@/types/video.types"
+import type {
+  DownloadJobProgress,
+  DownloadRequest,
+  HistoryItem,
+  VideoInfo,
+} from "@/types/video.types"
 
 const loadVideoPreview = () =>
   import("@/components/features/VideoPreview").then((m) => m.VideoPreview)
@@ -78,6 +83,8 @@ export default function Home() {
   const [trimEnabled, setTrimEnabled] = useState(false)
   const [clipStartSec, setClipStartSec] = useState(0)
   const [clipEndSec, setClipEndSec] = useState(0)
+  const [jobProgress, setJobProgress] = useState<DownloadJobProgress | null>(null)
+  const sseCleanupRef = useRef<(() => void) | null>(null)
 
   const { items: historyItems, addHistoryItem, removeHistoryItem, clearHistory } =
     useDownloadHistory()
@@ -119,6 +126,10 @@ export default function Home() {
   )
 
   const handleBack = useCallback((syncUrl: boolean = true) => {
+    sseCleanupRef.current?.()
+    sseCleanupRef.current = null
+    setJobProgress(null)
+    setIsDownloading(false)
     setStep("hero")
     setVideoData(null)
     setVideoUrl("")
@@ -212,38 +223,87 @@ export default function Home() {
     return () => window.removeEventListener("keydown", onKeyDown)
   }, [isHistoryOpen, step, handleBack])
 
-  const handleDownload = (request: DownloadRequest) => {
+  useEffect(() => {
+    return () => {
+      sseCleanupRef.current?.()
+    }
+  }, [])
+
+  const handleDownload = async (request: DownloadRequest) => {
+    sseCleanupRef.current?.()
+    sseCleanupRef.current = null
+
     setIsDownloading(true)
+    setRateLimit(null)
+    setJobProgress({
+      jobId: "pending",
+      status: "queued",
+      percent: 1,
+      stage: "Starting download job...",
+    })
     const label = request.format === "audio" ? "audio" : "video"
     setStatusMessage(`Starting ${label} download...`)
-    toast.success("Download started. File will save once ready.", {
-      duration: 4000,
-    })
 
     try {
-      const downloadUrl = VideoService.getDownloadUrl(request)
-      VideoService.triggerBrowserDownload(downloadUrl)
+      const { jobId } = await VideoService.startDownloadJob(request)
+      setJobProgress({
+        jobId,
+        status: "queued",
+        percent: 2,
+        stage: "Connected. Preparing streams...",
+      })
 
-      if (videoData) {
-        addHistoryItem({
-          videoId: videoData.id,
-          url: request.url,
-          title: videoData.title,
-          author: videoData.author,
-          thumbnail: videoData.thumbnail,
-          duration: videoData.duration,
-          format: request.format || "video",
-          quality: request.quality || "best",
-          container: request.container || request.audioFormat,
+      sseCleanupRef.current = VideoService.subscribeJobProgress(
+        jobId,
+        (progress) => {
+          setJobProgress(progress)
+          setStatusMessage(`${progress.stage} (${Math.round(progress.percent)}%)`)
+
+          if (progress.status === "ready" && progress.downloadUrl) {
+            setIsDownloading(false)
+            const fileUrl = VideoService.getJobFileUrl(progress.downloadUrl)
+            VideoService.triggerBrowserDownload(fileUrl, progress.filename)
+            toast.success("File ready! Saving to your device.", {
+              duration: 4500,
+            })
+
+            if (videoData) {
+              addHistoryItem({
+                videoId: videoData.id,
+                url: request.url,
+                title: videoData.title,
+                author: videoData.author,
+                thumbnail: videoData.thumbnail,
+                duration: videoData.duration,
+                format: request.format || "video",
+                quality: request.quality || "best",
+                container: request.container || request.audioFormat,
+              })
+            }
+          } else if (progress.status === "error") {
+            setIsDownloading(false)
+            toast.error(progress.error || "Download failed. Please try again.")
+          }
+        },
+        () => {
+          setIsDownloading(false)
+        },
+      )
+    } catch (error) {
+      setIsDownloading(false)
+      setJobProgress(null)
+      if (error instanceof RateLimitError) {
+        setRateLimit({
+          message: error.message,
+          retryAfter: error.retryAfterSeconds,
         })
+        toast.error(error.message)
+      } else {
+        const msg =
+          error instanceof Error ? error.message : "Failed to start download."
+        toast.error(msg)
+        setStatusMessage(msg)
       }
-    } catch {
-      toast.error("Failed to start download.")
-      setStatusMessage("Failed to start download.")
-    } finally {
-      setTimeout(() => {
-        setIsDownloading(false)
-      }, 800)
     }
   }
 
@@ -415,6 +475,8 @@ export default function Home() {
                   }}
                   onDownload={handleDownload}
                   isDownloading={isDownloading}
+                  jobProgress={jobProgress}
+                  onDismissProgress={() => setJobProgress(null)}
                 />
               </div>
             </div>
