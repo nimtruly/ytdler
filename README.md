@@ -152,6 +152,8 @@ npm start
 
 ## 🌐 Hosting & Deployment
 
+For a complete step-by-step **$0/month production deployment guide** using **Oracle Cloud Always Free** (Ampere A1 ARM64 + Caddy + PM2 + `ffmpeg` + `aria2c`) and **Vercel / Cloudflare Pages**, see **[DEPLOY.md](DEPLOY.md)**.
+
 ### Backend Hosting Options
 
 #### 1. **Railway.app** (Recommended - Easy & Free Tier)
@@ -254,6 +256,8 @@ npm start
 ```env
 PORT=3001
 NODE_ENV=production
+FRONTEND_URL=https://your-frontend-domain.com
+TRUST_PROXY=1
 ```
 
 **Frontend (.env.production):**
@@ -264,28 +268,11 @@ NEXT_PUBLIC_API_URL=https://your-backend-domain.com
 
 ### Deployment Checklist
 
-- [ ] Update API URL in frontend environment variables
-- [ ] Set NODE_ENV=production for backend
-- [ ] Ensure CORS is configured correctly in backend
-- [ ] Test backend API endpoints work from production
-- [ ] Verify video downloads work in production
-- [ ] Check error handling and logging
-- [ ] Set up monitoring (optional but recommended)
-
-## 📖 API Documentation
-
-npm run build
-npm start
-
-````
-
-**Frontend:**
-```bash
-cd frontend
-npm run build
-````
-
-The production build will be in the `frontend/build/` directory.
+- [ ] Follow [DEPLOY.md](DEPLOY.md) for Oracle Cloud Always Free + Caddy SSE setup
+- [ ] Update API URL in frontend environment variables (`NEXT_PUBLIC_API_URL`)
+- [ ] Set `NODE_ENV=production`, `FRONTEND_URL`, and `TRUST_PROXY=1` for backend
+- [ ] Verify `ffmpeg`, `aria2c`, and `yt-dlp` are installed on the backend host
+- [ ] Test `/health`, `/api/video/info`, and SSE download progress in production
 
 ## 📖 API Documentation
 
