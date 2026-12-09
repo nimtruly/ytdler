@@ -15,6 +15,7 @@ import {
   Video,
   X,
   Zap,
+  type LucideIcon,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { VideoService } from "@/services/video.service"
@@ -36,7 +37,7 @@ const HINTS = [
 
 const OUTPUTS: {
   id: PreferredPreset
-  icon: React.ComponentType<{ className?: string; "aria-hidden"?: boolean }>
+  icon: LucideIcon
   title: string
   detail: string
   tag: string
