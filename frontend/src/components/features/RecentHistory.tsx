@@ -1,6 +1,6 @@
 "use client"
 
-import { Clock, Download, ExternalLink, Trash2, X } from "lucide-react"
+import { Download, ExternalLink, Trash2, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import type { HistoryItem } from "@/types/video.types"
 
@@ -10,7 +10,8 @@ interface RecentHistoryProps {
   onRedownload: (item: HistoryItem) => void
   onRemove: (id: string) => void
   onClear: () => void
-  onClose: () => void
+  onClose?: () => void
+  inline?: boolean
 }
 
 function formatRelativeTime(timestamp: number): string {
@@ -28,20 +29,22 @@ export function RecentHistory({
   onRemove,
   onClear,
   onClose,
+  inline = false,
 }: RecentHistoryProps) {
+  if (inline && items.length === 0) return null
+
   return (
     <aside
-      id="recent-history-panel"
+      id={inline ? undefined : "recent-history-panel"}
       aria-label="Recent downloads"
-      className="surface-elevated mb-6 overflow-hidden rounded-2xl"
+      className={inline ? "mx-auto mt-8 w-full max-w-3xl" : "mb-6"}
     >
-      <div className="flex items-center justify-between border-b border-border px-5 py-3.5">
-        <div className="flex items-center gap-2">
-          <Clock className="h-4 w-4 text-primary" aria-hidden="true" />
-          <h2 className="text-sm font-semibold text-foreground">
-            Recent Downloads
+      <div className="mb-2.5 flex items-center justify-between gap-2">
+        <div className="flex items-baseline gap-2">
+          <h2 className="text-xs font-medium text-muted-foreground">
+            Recent
           </h2>
-          <span className="rounded-md bg-secondary px-2 py-0.5 text-xs font-semibold tabular-nums text-muted-foreground">
+          <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
             {items.length}
           </span>
         </div>
@@ -53,50 +56,52 @@ export function RecentHistory({
               onClick={onClear}
               className="text-xs font-medium text-muted-foreground transition-colors hover:text-destructive focus-visible:outline-none focus-visible:underline"
             >
-              Clear all
+              Clear
             </button>
           )}
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            onClick={onClose}
-            aria-label="Close history panel"
-            className="h-8 w-8"
-          >
-            <X className="h-4 w-4" aria-hidden="true" />
-          </Button>
+          {onClose && !inline && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              onClick={onClose}
+              aria-label="Close history"
+              className="h-7 w-7"
+            >
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
+            </Button>
+          )}
         </div>
       </div>
 
       {items.length === 0 ? (
-        <div className="px-5 py-8 text-center">
+        <div className="surface-quiet rounded-xl px-5 py-6 text-center">
           <p className="text-sm font-medium text-foreground">
             No downloads yet
           </p>
           <p className="mt-1 text-xs text-muted-foreground">
-            Videos and audio you export will appear here for quick re-download.
+            Exported videos and audio appear here for one-click re-download.
           </p>
         </div>
       ) : (
-        <ul className="max-h-72 divide-y divide-border overflow-y-auto">
+        <ul className="max-h-80 space-y-1 overflow-y-auto">
           {items.map((item) => (
             <li
               key={item.id}
-              className="flex flex-col gap-3 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between"
+              className="group flex flex-col gap-2.5 rounded-xl bg-card/70 px-3.5 py-2.5 transition-colors hover:bg-card sm:flex-row sm:items-center sm:justify-between"
             >
               <div className="flex min-w-0 items-center gap-3">
                 <img
                   src={item.thumbnail}
                   alt={item.title}
                   loading="lazy"
-                  className="h-11 w-20 shrink-0 rounded-md bg-muted object-cover"
+                  className="h-10 w-16 shrink-0 rounded bg-secondary object-cover"
                 />
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-medium text-foreground">
                     {item.title}
                   </p>
-                  <p className="mt-0.5 text-xs text-muted-foreground tabular-nums">
+                  <p className="mt-0.5 font-mono text-[11px] text-muted-foreground tabular-nums">
                     {item.format.toUpperCase()} · {item.quality}
                     {item.container ? ` (.${item.container})` : ""} ·{" "}
                     {formatRelativeTime(item.timestamp)}
@@ -104,7 +109,7 @@ export function RecentHistory({
                 </div>
               </div>
 
-              <div className="flex shrink-0 items-center gap-1.5 self-end sm:self-center">
+              <div className="flex shrink-0 items-center gap-1 self-end sm:self-center">
                 <Button
                   type="button"
                   variant="ghost"
@@ -117,7 +122,7 @@ export function RecentHistory({
                 </Button>
                 <Button
                   type="button"
-                  variant="outline"
+                  variant="secondary"
                   size="sm"
                   onClick={() => onRedownload(item)}
                   className="h-8 px-2.5 text-xs"
