@@ -54,6 +54,16 @@ router.get(
   videoController.downloadVideo,
 );
 
+// Job-based download with real-time SSE progress
+router.post(
+  "/jobs",
+  downloadLimiter,
+  downloadConcurrency,
+  videoController.createDownloadJob,
+);
+router.get("/jobs/:jobId/events", videoController.streamJobEvents);
+router.get("/jobs/:jobId/file", videoController.downloadJobFile);
+
 // Download subtitles (SRT / VTT)
 router.get("/subtitles", subtitlesLimiter, videoController.downloadSubtitles);
 

@@ -233,6 +233,10 @@
   animation: progress-sweep 1.35s var(--ease-out-expo) infinite;
 }
 
+.progress-fill-bar {
+  transition: width 280ms var(--ease-out-expo);
+}
+
 details.accordion summary::-webkit-details-marker {
   display: none;
 }

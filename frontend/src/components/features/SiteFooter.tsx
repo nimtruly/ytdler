@@ -12,6 +12,8 @@ const FOOTER_TOOLS = [
 
 const SITE_LINKS = [
   { href: "/about", label: "About" },
+  { href: "/faq", label: "FAQ" },
+  { href: "/legal", label: "Legal & DMCA" },
   { href: "/privacy", label: "Privacy Policy" },
   { href: "/terms", label: "Terms of Service" },
   { href: "/contact", label: "Contact" },

@@ -30,6 +30,18 @@ export default function NotFound() {
           >
             YouTube to MP3
           </Link>
+          <Link
+            href="/faq"
+            className="press inline-flex h-11 items-center rounded-[14px] bg-secondary px-4 text-sm font-medium text-foreground hover:bg-secondary/80"
+          >
+            FAQ
+          </Link>
+          <Link
+            href="/legal"
+            className="press inline-flex h-11 items-center rounded-[14px] bg-secondary px-4 text-sm font-medium text-foreground hover:bg-secondary/80"
+          >
+            Legal
+          </Link>
         </div>
       </div>
     </div>

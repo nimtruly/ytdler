@@ -54,6 +54,9 @@ export function SiteShell({ children }: SiteShellProps) {
             <Link href="/" className={navControl}>
               Downloader
             </Link>
+            <Link href="/faq" className={`${navControl} hidden sm:inline-flex`}>
+              FAQ
+            </Link>
             <Link href="/youtube-batch-downloader" className={navControl}>
               <ListVideo className="h-4 w-4" aria-hidden="true" />
               <span className="hidden sm:inline">Batch</span>

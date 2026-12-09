@@ -56,6 +56,26 @@ export interface HistoryItem {
   timestamp: number;
 }
 
+export type DownloadJobStatus =
+  | "queued"
+  | "downloading"
+  | "converting"
+  | "ready"
+  | "error";
+
+export interface DownloadJobProgress {
+  jobId: string;
+  status: DownloadJobStatus;
+  percent: number;
+  stage: string;
+  speed?: string;
+  eta?: string;
+  filename?: string;
+  sizeBytes?: number;
+  downloadUrl?: string;
+  error?: string;
+}
+
 export interface ErrorResponse {
   error: string;
   details?: string;

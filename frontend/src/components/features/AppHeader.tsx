@@ -119,6 +119,13 @@ export function AppHeader({
             </div>
           </details>
 
+          <Link
+            href="/faq"
+            className={`${navControl} hidden md:inline-flex`}
+          >
+            FAQ
+          </Link>
+
           <button
             type="button"
             onClick={() => onModeChange("single")}

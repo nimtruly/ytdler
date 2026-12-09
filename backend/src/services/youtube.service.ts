@@ -4,6 +4,7 @@ import path from "path";
 import fs from "fs";
 import fsp from "fs/promises";
 import { VideoInfo, VideoFormat, SubtitleTrack } from "../types/video.types";
+import type { JobProgressEvent } from "./job.manager";
 
 const ALLOWED_YOUTUBE_HOSTS = new Set([
   "youtube.com",
@@ -366,6 +367,315 @@ export class YouTubeService {
     return clipTag;
   }
 
+  private async buildDownloadArgs(
+    normalizedUrl: string,
+    jobId: string,
+    options?: {
+      formatId?: string;
+      format?: string;
+      quality?: string;
+      container?: string;
+      audioFormat?: string;
+      startTime?: string;
+      endTime?: string;
+      subLang?: string;
+      embedSubs?: boolean;
+      suffix?: string;
+    },
+  ): Promise<{ args: string[]; suffix: string }> {
+    const formatId = options?.formatId;
+    const format = options?.format;
+    const quality = options?.quality;
+    const container = options?.container?.toLowerCase();
+    const audioFormat = options?.audioFormat?.toLowerCase();
+
+    if (formatId && !this.isValidFormatId(formatId)) {
+      throw new Error("Invalid formatId parameter");
+    }
+
+    if (container && !ALLOWED_VIDEO_CONTAINERS.has(container)) {
+      throw new Error("Unsupported video container format");
+    }
+
+    if (audioFormat && !ALLOWED_AUDIO_FORMATS.has(audioFormat)) {
+      throw new Error("Unsupported audio format");
+    }
+
+    const startSec = this.parseTimestampSeconds(options?.startTime);
+    const endSec = this.parseTimestampSeconds(options?.endTime);
+
+    if (
+      (options?.startTime && startSec === null) ||
+      (options?.endTime && endSec === null)
+    ) {
+      throw new Error("Invalid clip timestamp format (use MM:SS or HH:MM:SS)");
+    }
+
+    if (startSec !== null && endSec !== null && endSec <= startSec) {
+      throw new Error("Clip end time must be greater than start time");
+    }
+
+    const suffix = await this.resolveSuffix(normalizedUrl, {
+      ...options,
+      startSec,
+      endSec,
+    });
+
+    const outputTemplate = path.join(
+      this.downloadsDir,
+      `${jobId}_%(title).120B.%(ext)s`,
+    );
+
+    const args = [
+      "--output",
+      outputTemplate,
+      "--no-playlist",
+      "--no-warnings",
+      "--restrict-filenames",
+      "--concurrent-fragments",
+      CONCURRENT_FRAGMENTS,
+      "--http-chunk-size",
+      HTTP_CHUNK_SIZE,
+      "--buffer-size",
+      "16K",
+      "--socket-timeout",
+      "15",
+      "--retries",
+      "3",
+      "--fragment-retries",
+      "3",
+      "--js-runtimes",
+      "node",
+    ];
+
+    if (process.env.YT_DLP_FORCE_IPV4 === "true") {
+      args.push("--force-ipv4");
+    }
+
+    if (startSec !== null || endSec !== null) {
+      const startStr =
+        startSec !== null ? this.formatTimestamp(startSec) : "00:00";
+      const endStr = endSec !== null ? this.formatTimestamp(endSec) : "inf";
+      args.push("--download-sections", `*${startStr}-${endStr}`);
+      args.push("--force-keyframes-at-cuts");
+    }
+
+    if (formatId) {
+      args.push("--format", `${formatId}+bestaudio/best`);
+      if (container) {
+        args.push("--merge-output-format", container);
+      }
+    } else if (format === "audio") {
+      const targetAudioFmt = audioFormat || "mp3";
+      const audioBitrate = quality === "128kbps" ? "128K" : "320K";
+      args.push(
+        "--format",
+        "bestaudio/best",
+        "--extract-audio",
+        "--audio-format",
+        targetAudioFmt,
+        "--audio-quality",
+        audioBitrate,
+      );
+    } else {
+      if (quality && quality !== "best" && quality !== "highest") {
+        const height = parseInt(quality, 10);
+        if (!isNaN(height) && height > 0) {
+          args.push("--format", `bestvideo[height<=${height}]+bestaudio/best`);
+        } else {
+          args.push("--format", "bestvideo+bestaudio/best");
+        }
+      } else {
+        args.push("--format", "bestvideo+bestaudio/best");
+      }
+      if (container) {
+        args.push("--merge-output-format", container);
+      }
+    }
+
+    if (options?.embedSubs && options?.subLang) {
+      if (!this.isValidSubLang(options.subLang)) {
+        throw new Error("Invalid subtitle language code");
+      }
+      args.push(
+        "--write-subs",
+        "--write-auto-subs",
+        "--sub-langs",
+        options.subLang,
+        "--embed-subs",
+      );
+    }
+
+    args.push("--", normalizedUrl);
+    return { args, suffix };
+  }
+
+  private async resolveCompletedJobFile(
+    jobId: string,
+    suffix: string,
+  ): Promise<{ filePath: string; filename: string; sizeBytes: number }> {
+    const dirEntries = await fsp.readdir(this.downloadsDir);
+    const matchingNames = dirEntries.filter(
+      (name) =>
+        name.startsWith(`${jobId}_`) &&
+        !name.endsWith(".part") &&
+        !name.endsWith(".ytdl"),
+    );
+
+    const files = (
+      await Promise.all(
+        matchingNames.map(async (filename) => {
+          const fullPath = path.join(this.downloadsDir, filename);
+          const stat = await fsp.stat(fullPath);
+          return {
+            filename,
+            path: fullPath,
+            size: stat.size,
+            time: stat.mtimeMs,
+          };
+        }),
+      )
+    ).sort((a, b) => b.time - a.time);
+
+    if (files.length === 0) {
+      throw new Error("Download completed but output file was not found");
+    }
+
+    const downloadedFile = files[0];
+    const baseFilename = downloadedFile.filename.slice(jobId.length + 1);
+    const ext = path.extname(baseFilename);
+    const nameWithoutExt = path.basename(baseFilename, ext).replace(/_/g, " ");
+    const cleanFilename = `${nameWithoutExt}${suffix}${ext}`;
+
+    return {
+      filePath: downloadedFile.path,
+      filename: cleanFilename,
+      sizeBytes: downloadedFile.size,
+    };
+  }
+
+  async startDownloadJob(
+    url: string,
+    options: {
+      formatId?: string;
+      format?: string;
+      quality?: string;
+      container?: string;
+      audioFormat?: string;
+      startTime?: string;
+      endTime?: string;
+      subLang?: string;
+      embedSubs?: boolean;
+      suffix?: string;
+    },
+    jobId: string,
+    onUpdate: (patch: Partial<JobProgressEvent>, filePath?: string) => void,
+  ): Promise<void> {
+    await this.ensureYtDlpExists();
+    const normalizedUrl = this.normalizeUrl(url);
+
+    try {
+      onUpdate({
+        status: "downloading",
+        percent: 2,
+        stage: "Resolving streams...",
+      });
+
+      const { args, suffix } = await this.buildDownloadArgs(
+        normalizedUrl,
+        jobId,
+        options,
+      );
+
+      await new Promise<void>((resolve, reject) => {
+        const emitter = this.ytDlp.exec(["--newline", ...args]);
+        let stderrBuffer = "";
+
+        emitter.on("progress", (progress) => {
+          const rawPct = typeof progress.percent === "number" ? progress.percent : 0;
+          const mapped = Math.min(85, Math.max(4, Math.round(rawPct * 0.85)));
+          onUpdate({
+            status: "downloading",
+            percent: mapped,
+            stage: "Downloading media streams...",
+            speed: progress.currentSpeed || undefined,
+            eta: progress.eta || undefined,
+          });
+        });
+
+        emitter.on("ytDlpEvent", (eventType, eventData) => {
+          const typeLower = (eventType || "").toLowerCase();
+          if (
+            typeLower.includes("merger") ||
+            typeLower.includes("extractaudio") ||
+            typeLower.includes("ffmpeg") ||
+            typeLower.includes("videoconvertor") ||
+            typeLower.includes("embedsubtitle")
+          ) {
+            onUpdate({
+              status: "converting",
+              percent: 92,
+              stage: "Muxing & converting file...",
+              speed: undefined,
+              eta: undefined,
+            });
+          } else if (typeLower === "error") {
+            stderrBuffer += `${eventData}\n`;
+          }
+        });
+
+        emitter.on("error", (err) => {
+          reject(err);
+        });
+
+        emitter.on("close", (code) => {
+          if (code === 0) {
+            resolve();
+          } else {
+            reject(
+              new Error(
+                stderrBuffer.trim() || `yt-dlp exited with code ${code}`,
+              ),
+            );
+          }
+        });
+      });
+
+      onUpdate({
+        status: "converting",
+        percent: 97,
+        stage: "Finalizing file...",
+      });
+
+      const { filePath, filename, sizeBytes } =
+        await this.resolveCompletedJobFile(jobId, suffix);
+
+      onUpdate(
+        {
+          status: "ready",
+          percent: 100,
+          stage: "Ready to save",
+          filename,
+          sizeBytes,
+          downloadUrl: `/api/video/jobs/${jobId}/file`,
+          speed: undefined,
+          eta: undefined,
+        },
+        filePath,
+      );
+    } catch (error) {
+      void this.cleanupJobFiles(jobId);
+      const message =
+        error instanceof Error ? error.message : "Failed to download video";
+      onUpdate({
+        status: "error",
+        percent: 0,
+        stage: "Download failed",
+        error: message,
+      });
+    }
+  }
+
   async downloadVideo(
     url: string,
     options?: {
@@ -387,169 +697,20 @@ export class YouTubeService {
     const jobId = crypto.randomUUID().replace(/-/g, "").slice(0, 12);
 
     try {
-      const formatId = options?.formatId;
-      const format = options?.format;
-      const quality = options?.quality;
-      const container = options?.container?.toLowerCase();
-      const audioFormat = options?.audioFormat?.toLowerCase();
-
-      if (formatId && !this.isValidFormatId(formatId)) {
-        throw new Error("Invalid formatId parameter");
-      }
-
-      if (container && !ALLOWED_VIDEO_CONTAINERS.has(container)) {
-        throw new Error("Unsupported video container format");
-      }
-
-      if (audioFormat && !ALLOWED_AUDIO_FORMATS.has(audioFormat)) {
-        throw new Error("Unsupported audio format");
-      }
-
-      const startSec = this.parseTimestampSeconds(options?.startTime);
-      const endSec = this.parseTimestampSeconds(options?.endTime);
-
-      if (
-        (options?.startTime && startSec === null) ||
-        (options?.endTime && endSec === null)
-      ) {
-        throw new Error("Invalid clip timestamp format (use MM:SS or HH:MM:SS)");
-      }
-
-      if (startSec !== null && endSec !== null && endSec <= startSec) {
-        throw new Error("Clip end time must be greater than start time");
-      }
-
-      const suffix = await this.resolveSuffix(normalizedUrl, {
-        ...options,
-        startSec,
-        endSec,
-      });
-
-      const outputTemplate = path.join(
-        this.downloadsDir,
-        `${jobId}_%(title).120B.%(ext)s`,
+      const { args, suffix } = await this.buildDownloadArgs(
+        normalizedUrl,
+        jobId,
+        options,
       );
-
-      const args = [
-        "--output",
-        outputTemplate,
-        "--no-playlist",
-        "--no-warnings",
-        "--restrict-filenames",
-        "--concurrent-fragments",
-        CONCURRENT_FRAGMENTS,
-        "--http-chunk-size",
-        HTTP_CHUNK_SIZE,
-        "--buffer-size",
-        "16K",
-        "--socket-timeout",
-        "15",
-        "--retries",
-        "3",
-        "--fragment-retries",
-        "3",
-        "--js-runtimes",
-        "node",
-      ];
-
-      if (process.env.YT_DLP_FORCE_IPV4 === "true") {
-        args.push("--force-ipv4");
-      }
-
-      if (startSec !== null || endSec !== null) {
-        const startStr = startSec !== null ? this.formatTimestamp(startSec) : "00:00";
-        const endStr = endSec !== null ? this.formatTimestamp(endSec) : "inf";
-        args.push("--download-sections", `*${startStr}-${endStr}`);
-        args.push("--force-keyframes-at-cuts");
-      }
-
-      if (formatId) {
-        args.push("--format", `${formatId}+bestaudio/best`);
-        if (container) {
-          args.push("--merge-output-format", container);
-        }
-      } else if (format === "audio") {
-        const targetAudioFmt = audioFormat || "mp3";
-        const audioBitrate = quality === "128kbps" ? "128K" : "320K";
-        args.push(
-          "--format",
-          "bestaudio/best",
-          "--extract-audio",
-          "--audio-format",
-          targetAudioFmt,
-          "--audio-quality",
-          audioBitrate,
-        );
-      } else {
-        if (quality && quality !== "best" && quality !== "highest") {
-          const height = parseInt(quality, 10);
-          if (!isNaN(height) && height > 0) {
-            args.push("--format", `bestvideo[height<=${height}]+bestaudio/best`);
-          } else {
-            args.push("--format", "bestvideo+bestaudio/best");
-          }
-        } else {
-          args.push("--format", "bestvideo+bestaudio/best");
-        }
-        if (container) {
-          args.push("--merge-output-format", container);
-        }
-      }
-
-      if (options?.embedSubs && options?.subLang) {
-        if (!this.isValidSubLang(options.subLang)) {
-          throw new Error("Invalid subtitle language code");
-        }
-        args.push(
-          "--write-subs",
-          "--write-auto-subs",
-          "--sub-langs",
-          options.subLang,
-          "--embed-subs",
-        );
-      }
-
-      args.push("--", normalizedUrl);
 
       console.log("Starting download job:", jobId);
       await this.ytDlp.execPromise(args);
 
-      const dirEntries = await fsp.readdir(this.downloadsDir);
-      const matchingNames = dirEntries.filter(
-        (name) =>
-          name.startsWith(`${jobId}_`) &&
-          !name.endsWith(".part") &&
-          !name.endsWith(".ytdl"),
+      const { filePath, filename } = await this.resolveCompletedJobFile(
+        jobId,
+        suffix,
       );
-
-      const files = (
-        await Promise.all(
-          matchingNames.map(async (filename) => {
-            const fullPath = path.join(this.downloadsDir, filename);
-            const stat = await fsp.stat(fullPath);
-            return {
-              filename,
-              path: fullPath,
-              time: stat.mtimeMs,
-            };
-          }),
-        )
-      ).sort((a, b) => b.time - a.time);
-
-      if (files.length === 0) {
-        throw new Error("Download completed but output file was not found");
-      }
-
-      const downloadedFile = files[0];
-      const baseFilename = downloadedFile.filename.slice(jobId.length + 1);
-      const ext = path.extname(baseFilename);
-      const nameWithoutExt = path.basename(baseFilename, ext).replace(/_/g, " ");
-      const cleanFilename = `${nameWithoutExt}${suffix}${ext}`;
-
-      return {
-        filePath: downloadedFile.path,
-        filename: cleanFilename,
-      };
+      return { filePath, filename };
     } catch (error) {
       void this.cleanupJobFiles(jobId);
       console.error("Download error:", error);

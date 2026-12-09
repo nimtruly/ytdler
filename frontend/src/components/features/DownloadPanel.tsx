@@ -13,8 +13,13 @@ import {
 } from "@/components/ui/select"
 import { Label } from "@/components/ui/label"
 import { formatTimecode } from "@/components/features/ClipTimeline"
+import { DownloadProgressBar } from "@/components/features/DownloadProgressBar"
 import { VideoService } from "@/services/video.service"
-import type { DownloadRequest, VideoInfo } from "@/types/video.types"
+import type {
+  DownloadJobProgress,
+  DownloadRequest,
+  VideoInfo,
+} from "@/types/video.types"
 
 interface DownloadPanelProps {
   videoUrl: string
@@ -27,6 +32,8 @@ interface DownloadPanelProps {
   onChangeRange: (start: number, end: number) => void
   onDownload: (request: DownloadRequest) => void
   isDownloading: boolean
+  jobProgress?: DownloadJobProgress | null
+  onDismissProgress?: () => void
 }
 
 const STANDARD_QUALITIES = [
@@ -105,6 +112,8 @@ export function DownloadPanel({
   onChangeRange,
   onDownload,
   isDownloading,
+  jobProgress,
+  onDismissProgress,
 }: DownloadPanelProps) {
   const [format, setFormat] = useState<"video" | "audio">(initialFormat)
   const [quality, setQuality] = useState(
@@ -559,22 +568,28 @@ export function DownloadPanel({
       </div>
 
       <div className="mt-6 space-y-3">
-        {isDownloading && (
-          <div
-            role="status"
-            aria-live="polite"
-            className="fade-in space-y-1.5"
-          >
-            <div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
-              <span>Fetching streams &amp; preparing file...</span>
-              <span className="font-mono text-[11px] tabular-nums">
-                Active
-              </span>
+        {jobProgress ? (
+          <DownloadProgressBar
+            progress={jobProgress}
+            onRetry={handleDownload}
+            onDismiss={onDismissProgress}
+          />
+        ) : (
+          isDownloading && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="fade-in space-y-1.5"
+            >
+              <div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
+                <span>Starting download job...</span>
+                <span className="font-mono text-[11px] tabular-nums">0%</span>
+              </div>
+              <div className="h-2 w-full overflow-hidden rounded-full bg-secondary">
+                <div className="progress-sweep h-full w-1/3 rounded-full bg-foreground/80" />
+              </div>
             </div>
-            <div className="h-1 w-full overflow-hidden rounded-full bg-secondary">
-              <div className="progress-sweep h-full w-1/3 rounded-full bg-foreground/80" />
-            </div>
-          </div>
+          )
         )}
         <Button
           type="button"
