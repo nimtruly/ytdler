@@ -19,6 +19,7 @@ import type { DownloadRequest, VideoInfo } from "@/types/video.types"
 interface DownloadPanelProps {
   videoUrl: string
   videoData?: VideoInfo | null
+  initialFormat?: "video" | "audio"
   trimEnabled: boolean
   startSec: number
   endSec: number
@@ -96,6 +97,7 @@ function parseStampToSeconds(stamp: string): number | null {
 export function DownloadPanel({
   videoUrl,
   videoData,
+  initialFormat = "video",
   trimEnabled,
   startSec,
   endSec,
@@ -104,8 +106,10 @@ export function DownloadPanel({
   onDownload,
   isDownloading,
 }: DownloadPanelProps) {
-  const [format, setFormat] = useState<"video" | "audio">("video")
-  const [quality, setQuality] = useState("best")
+  const [format, setFormat] = useState<"video" | "audio">(initialFormat)
+  const [quality, setQuality] = useState(
+    initialFormat === "audio" ? "320kbps" : "best",
+  )
   const [videoContainer, setVideoContainer] = useState<string>("mp4")
   const [audioFormat, setAudioFormat] = useState<string>("mp3")
   const [startInput, setStartInput] = useState<string | null>(null)
@@ -254,12 +258,12 @@ export function DownloadPanel({
   return (
     <section
       aria-labelledby="download-options-heading"
-      className="surface-quiet flex h-full flex-col rounded-xl p-5 sm:p-6"
+      className="sheet-elevated flex h-full flex-col rounded-[26px] p-5 sm:p-6"
     >
       <div className="flex items-baseline justify-between pb-4">
         <h2
           id="download-options-heading"
-          className="text-base font-semibold text-foreground"
+          className="font-display text-lg font-bold text-foreground"
         >
           Export
         </h2>
@@ -426,7 +430,7 @@ export function DownloadPanel({
               <span
                 className={`inline-block h-4 w-4 transform rounded-full transition-transform ${
                   trimEnabled
-                    ? "translate-x-6 bg-white"
+                    ? "translate-x-6 bg-primary-foreground"
                     : "translate-x-1 bg-muted-foreground"
                 }`}
               />
