@@ -14,11 +14,17 @@ const ALLOWED_YOUTUBE_HOSTS = new Set([
   "www.youtu.be",
 ]);
 
+const ALLOWED_VIDEO_CONTAINERS = new Set(["mp4", "webm", "mkv"]);
+const ALLOWED_AUDIO_FORMATS = new Set(["mp3", "m4a", "opus", "wav"]);
+
 const INFO_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
 const INFO_CACHE_MAX_ENTRIES = 100;
 const STALE_FILE_MAX_AGE_MS = 60 * 60 * 1000; // 1 hour
 const CONCURRENT_FRAGMENTS = String(
-  Math.max(1, Math.min(16, Number(process.env.YT_DLP_CONCURRENT_FRAGMENTS) || 8)),
+  Math.max(
+    1,
+    Math.min(16, Number(process.env.YT_DLP_CONCURRENT_FRAGMENTS) || 8),
+  ),
 );
 const HTTP_CHUNK_SIZE = process.env.YT_DLP_HTTP_CHUNK_SIZE || "10M";
 
@@ -150,12 +156,46 @@ export class YouTubeService {
 
   private sanitizeSuffix(raw?: string): string {
     if (!raw) return "";
-    const cleaned = raw.replace(/[<>:"/\\|?*\r\n]/g, "").trim().slice(0, 40);
+    const cleaned = raw.replace(/[<>:"/\\|?*\r\n]/g, "").trim().slice(0, 48);
     return cleaned ? ` ${cleaned}` : "";
   }
 
   private isValidFormatId(formatId: string): boolean {
     return /^[a-zA-Z0-9._+-]{1,64}$/.test(formatId);
+  }
+
+  parseTimestampSeconds(value?: string): number | null {
+    if (!value) return null;
+    const trimmed = value.trim();
+    if (!trimmed) return null;
+
+    if (/^\d+(\.\d+)?$/.test(trimmed)) {
+      const num = parseFloat(trimmed);
+      return Number.isFinite(num) && num >= 0 ? num : null;
+    }
+
+    const parts = trimmed.split(":");
+    if (parts.length < 2 || parts.length > 3) return null;
+    if (!parts.every((p) => /^\d+(\.\d+)?$/.test(p))) return null;
+
+    const nums = parts.map((p) => parseFloat(p));
+    if (parts.length === 2) {
+      const [mins, secs] = nums;
+      if (secs >= 60) return null;
+      return mins * 60 + secs;
+    }
+    const [hrs, mins, secs] = nums;
+    if (mins >= 60 || secs >= 60) return null;
+    return hrs * 3600 + mins * 60 + secs;
+  }
+
+  formatTimestamp(totalSeconds: number): string {
+    const s = Math.max(0, Math.floor(totalSeconds));
+    const hrs = Math.floor(s / 3600);
+    const mins = Math.floor((s % 3600) / 60);
+    const secs = s % 60;
+    const pad = (n: number) => n.toString().padStart(2, "0");
+    return hrs > 0 ? `${pad(hrs)}:${pad(mins)}:${pad(secs)}` : `${pad(mins)}:${pad(secs)}`;
   }
 
   async getVideoInfo(url: string): Promise<VideoInfo> {
@@ -165,7 +205,6 @@ export class YouTubeService {
     const cached = this.getCachedInfo(cacheKey);
     if (cached) return cached;
 
-    // Deduplicate concurrent lookups for the same video
     const inflight = this.inflightInfo.get(cacheKey);
     if (inflight) return inflight;
 
@@ -192,6 +231,7 @@ export class YouTubeService {
             formatId: f.format_id,
             ext: f.ext,
             resolution: f.resolution || (f.height ? `${f.height}p` : "audio"),
+            fps: typeof f.fps === "number" ? Math.round(f.fps) : undefined,
             filesize: f.filesize ?? f.filesize_approx,
             formatNote: f.format_note,
             vcodec: f.vcodec,
@@ -227,21 +267,35 @@ export class YouTubeService {
 
   private async resolveSuffix(
     url: string,
-    options?: { format?: string; quality?: string; suffix?: string },
+    options?: {
+      format?: string;
+      quality?: string;
+      suffix?: string;
+      startSec?: number | null;
+      endSec?: number | null;
+    },
   ): Promise<string> {
+    const clipTag =
+      options?.startSec !== null &&
+      options?.startSec !== undefined &&
+      options?.endSec !== null &&
+      options?.endSec !== undefined
+        ? ` [clip]`
+        : "";
+
     if (options?.suffix) {
-      return this.sanitizeSuffix(options.suffix);
+      return `${this.sanitizeSuffix(options.suffix)}${clipTag}`;
     }
 
     const format = options?.format;
     const quality = options?.quality;
 
     if (format === "audio") {
-      return ` (${quality || "320kbps"})`;
+      return ` (${quality || "320kbps"})${clipTag}`;
     }
 
     if (quality && quality !== "best" && quality !== "highest") {
-      return ` (${quality})`;
+      return ` (${quality})${clipTag}`;
     }
 
     try {
@@ -257,18 +311,18 @@ export class YouTubeService {
           }) || [];
       const maxHeight = heights.length > 0 ? Math.max(...heights) : 0;
       if (maxHeight > 0) {
-        if (maxHeight >= 8640) return " (16K)";
-        if (maxHeight >= 4320) return " (8K)";
-        if (maxHeight >= 2160) return " (4K)";
-        if (maxHeight >= 1440) return " (1440p)";
-        return ` (${maxHeight}p)`;
+        if (maxHeight >= 8640) return ` (16K)${clipTag}`;
+        if (maxHeight >= 4320) return ` (8K)${clipTag}`;
+        if (maxHeight >= 2160) return ` (4K)${clipTag}`;
+        if (maxHeight >= 1440) return ` (1440p)${clipTag}`;
+        return ` (${maxHeight}p)${clipTag}`;
       }
     } catch (e) {
       console.error("Failed to fetch video info for suffix:", e);
-      return " (Best)";
+      return ` (Best)${clipTag}`;
     }
 
-    return "";
+    return clipTag;
   }
 
   async downloadVideo(
@@ -277,6 +331,10 @@ export class YouTubeService {
       formatId?: string;
       format?: string;
       quality?: string;
+      container?: string;
+      audioFormat?: string;
+      startTime?: string;
+      endTime?: string;
       suffix?: string;
     },
   ): Promise<{ filePath: string; filename: string }> {
@@ -289,12 +347,40 @@ export class YouTubeService {
       const formatId = options?.formatId;
       const format = options?.format;
       const quality = options?.quality;
+      const container = options?.container?.toLowerCase();
+      const audioFormat = options?.audioFormat?.toLowerCase();
 
       if (formatId && !this.isValidFormatId(formatId)) {
         throw new Error("Invalid formatId parameter");
       }
 
-      const suffix = await this.resolveSuffix(normalizedUrl, options);
+      if (container && !ALLOWED_VIDEO_CONTAINERS.has(container)) {
+        throw new Error("Unsupported video container format");
+      }
+
+      if (audioFormat && !ALLOWED_AUDIO_FORMATS.has(audioFormat)) {
+        throw new Error("Unsupported audio format");
+      }
+
+      const startSec = this.parseTimestampSeconds(options?.startTime);
+      const endSec = this.parseTimestampSeconds(options?.endTime);
+
+      if (
+        (options?.startTime && startSec === null) ||
+        (options?.endTime && endSec === null)
+      ) {
+        throw new Error("Invalid clip timestamp format (use MM:SS or HH:MM:SS)");
+      }
+
+      if (startSec !== null && endSec !== null && endSec <= startSec) {
+        throw new Error("Clip end time must be greater than start time");
+      }
+
+      const suffix = await this.resolveSuffix(normalizedUrl, {
+        ...options,
+        startSec,
+        endSec,
+      });
 
       const outputTemplate = path.join(
         this.downloadsDir,
@@ -327,16 +413,27 @@ export class YouTubeService {
         args.push("--force-ipv4");
       }
 
+      if (startSec !== null || endSec !== null) {
+        const startStr = startSec !== null ? this.formatTimestamp(startSec) : "00:00";
+        const endStr = endSec !== null ? this.formatTimestamp(endSec) : "inf";
+        args.push("--download-sections", `*${startStr}-${endStr}`);
+        args.push("--force-keyframes-at-cuts");
+      }
+
       if (formatId) {
         args.push("--format", `${formatId}+bestaudio/best`);
+        if (container) {
+          args.push("--merge-output-format", container);
+        }
       } else if (format === "audio") {
+        const targetAudioFmt = audioFormat || "mp3";
         const audioBitrate = quality === "128kbps" ? "128K" : "320K";
         args.push(
           "--format",
           "bestaudio/best",
           "--extract-audio",
           "--audio-format",
-          "mp3",
+          targetAudioFmt,
           "--audio-quality",
           audioBitrate,
         );
@@ -350,6 +447,9 @@ export class YouTubeService {
           }
         } else {
           args.push("--format", "bestvideo+bestaudio/best");
+        }
+        if (container) {
+          args.push("--merge-output-format", container);
         }
       }
 
