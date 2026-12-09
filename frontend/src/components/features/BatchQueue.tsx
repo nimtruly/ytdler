@@ -214,7 +214,7 @@ export function BatchQueue({
                   }
                   setRawUrls((prev) => (prev ? `${prev}\n${text}` : text))
                 } catch {
-                  toast.error("Clipboard blocked — paste with Ctrl+V")
+                  toast.error("Clipboard blocked - paste with Ctrl+V")
                 }
               }}
               className="inline-flex items-center gap-1 rounded-md bg-background px-2 py-1 text-xs font-medium text-foreground transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -231,7 +231,7 @@ export function BatchQueue({
             placeholder={
               "https://www.youtube.com/watch?v=...\nhttps://youtu.be/..."
             }
-            className="w-full resize-y rounded-lg bg-background px-3.5 py-2.5 font-mono text-xs leading-relaxed text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="w-full resize-y rounded-lg bg-background px-3.5 py-2.5 font-mono text-base leading-relaxed text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-xs"
           />
         </div>
 

@@ -15,7 +15,7 @@ interface FormatsTableProps {
 type FilterTab = "all" | "video" | "audio"
 
 function formatBytes(bytes?: number): string {
-  if (!bytes || !Number.isFinite(bytes) || bytes <= 0) return "—"
+  if (!bytes || !Number.isFinite(bytes) || bytes <= 0) return "-"
   if (bytes >= 1024 * 1024 * 1024) {
     return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`
   }

@@ -9,6 +9,13 @@ import { ErrorResponse } from "../types/video.types";
 
 const gzipAsync = promisify(zlib.gzip);
 const STREAM_HIGH_WATER_MARK = 1024 * 1024; // 1 MB chunks for faster streaming
+const MAX_URL_LENGTH = 500;
+const isProd = process.env.NODE_ENV === "production";
+
+function sanitizeErrorDetails(error: unknown): string | undefined {
+  if (isProd) return undefined;
+  return error instanceof Error ? error.message : "Unknown error";
+}
 
 const MIME_TYPES: Record<string, string> = {
   ".mp4": "video/mp4",
@@ -111,6 +118,13 @@ export class VideoController {
         return;
       }
 
+      if (url.length > MAX_URL_LENGTH) {
+        res.status(400).json({
+          error: "URL exceeds maximum allowed length",
+        } as ErrorResponse);
+        return;
+      }
+
       if (!this.youtubeService.validateUrl(url)) {
         res.status(400).json({
           error: "Invalid YouTube URL",
@@ -143,7 +157,7 @@ export class VideoController {
       console.error("Error fetching video info:", error);
       res.status(500).json({
         error: "Failed to fetch video information",
-        details: error instanceof Error ? error.message : "Unknown error",
+        details: sanitizeErrorDetails(error),
       } as ErrorResponse);
     }
   };
@@ -188,6 +202,13 @@ export class VideoController {
         return;
       }
 
+      if (url.length > MAX_URL_LENGTH) {
+        res.status(400).json({
+          error: "URL exceeds maximum allowed length",
+        } as ErrorResponse);
+        return;
+      }
+
       if (!this.youtubeService.validateUrl(url)) {
         res.status(400).json({
           error: "Invalid YouTube URL",
@@ -218,7 +239,7 @@ export class VideoController {
       if (!res.headersSent) {
         res.status(500).json({
           error: "Failed to download video",
-          details: error instanceof Error ? error.message : "Unknown error",
+          details: sanitizeErrorDetails(error),
         } as ErrorResponse);
       }
     }
@@ -243,7 +264,7 @@ export class VideoController {
       if (!res.headersSent) {
         res.status(500).json({
           error: "Failed to download subtitles",
-          details: error instanceof Error ? error.message : "Unknown error",
+          details: sanitizeErrorDetails(error),
         } as ErrorResponse);
       }
     }
@@ -273,8 +294,11 @@ export class VideoController {
 
       let imgResponse: globalThis.Response | null = null;
       for (const candidate of candidates) {
-        const resp = await fetch(candidate);
-        if (resp.ok) {
+        const resp = await fetch(candidate, {
+          signal: AbortSignal.timeout(10_000),
+        });
+        const contentType = resp.headers.get("content-type") || "";
+        if (resp.ok && contentType.startsWith("image/")) {
           imgResponse = resp;
           break;
         }
@@ -297,7 +321,7 @@ export class VideoController {
       if (!res.headersSent) {
         res.status(500).json({
           error: "Failed to download thumbnail",
-          details: error instanceof Error ? error.message : "Unknown error",
+          details: sanitizeErrorDetails(error),
         } as ErrorResponse);
       }
     }

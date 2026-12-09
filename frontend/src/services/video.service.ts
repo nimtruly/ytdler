@@ -27,6 +27,16 @@ interface CacheEntry<T> {
 const infoCache = new Map<string, CacheEntry<VideoInfo>>();
 const inflightInfo = new Map<string, Promise<VideoInfo>>();
 
+export class RateLimitError extends Error {
+  retryAfterSeconds: number;
+
+  constructor(message: string, retryAfterSeconds: number) {
+    super(message);
+    this.name = "RateLimitError";
+    this.retryAfterSeconds = retryAfterSeconds;
+  }
+}
+
 export class VideoService {
   static extractVideoId(url: string): string | null {
     try {
@@ -147,11 +157,19 @@ export class VideoService {
 
         if (!response.ok) {
           let message = "Failed to fetch video info";
+          let retryAfter = Number(response.headers.get("Retry-After") || "0");
           try {
-            const error: ErrorResponse = await response.json();
+            const error: ErrorResponse & { retryAfterSeconds?: number } =
+              await response.json();
             message = error.error || error.details || message;
+            if (typeof error.retryAfterSeconds === "number") {
+              retryAfter = error.retryAfterSeconds;
+            }
           } catch {
             // Non-JSON response
+          }
+          if (response.status === 429) {
+            throw new RateLimitError(message, Math.max(1, retryAfter || 30));
           }
           throw new Error(message);
         }

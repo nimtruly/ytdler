@@ -109,13 +109,13 @@ export function RecentHistory({
                 </div>
               </div>
 
-              <div className="flex shrink-0 items-center gap-1 self-end sm:self-center">
+              <div className="flex shrink-0 flex-wrap items-center gap-1 self-end sm:self-center">
                 <Button
                   type="button"
                   variant="ghost"
                   size="sm"
                   onClick={() => onInspect(item.url)}
-                  className="h-8 px-2.5 text-xs"
+                  className="h-9 px-2.5 text-xs"
                 >
                   <ExternalLink className="mr-1 h-3.5 w-3.5" aria-hidden="true" />
                   Open
@@ -125,7 +125,7 @@ export function RecentHistory({
                   variant="secondary"
                   size="sm"
                   onClick={() => onRedownload(item)}
-                  className="h-8 px-2.5 text-xs"
+                  className="h-9 px-2.5 text-xs"
                 >
                   <Download className="mr-1 h-3.5 w-3.5" aria-hidden="true" />
                   Again
@@ -136,7 +136,7 @@ export function RecentHistory({
                   size="icon"
                   onClick={() => onRemove(item.id)}
                   aria-label={`Remove ${item.title} from history`}
-                  className="h-8 w-8 text-muted-foreground hover:text-destructive"
+                  className="h-9 w-9 text-muted-foreground hover:text-destructive"
                 >
                   <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                 </Button>

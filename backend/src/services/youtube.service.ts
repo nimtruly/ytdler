@@ -196,7 +196,7 @@ export class YouTubeService {
   parseTimestampSeconds(value?: string): number | null {
     if (!value) return null;
     const trimmed = value.trim();
-    if (!trimmed) return null;
+    if (!trimmed || trimmed.length > 16) return null;
 
     if (/^\d+(\.\d+)?$/.test(trimmed)) {
       const num = parseFloat(trimmed);
@@ -637,6 +637,7 @@ export class YouTubeService {
   }
 
   validateUrl(url: string): boolean {
+    if (!url || url.length > 500) return false;
     try {
       const parsed = new URL(this.normalizeUrl(url));
       if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {

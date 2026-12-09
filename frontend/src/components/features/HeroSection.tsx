@@ -1,6 +1,7 @@
 "use client"
 
 import React, { useEffect, useRef, useState } from "react"
+import Link from "next/link"
 import {
   ArrowRight,
   ClipboardPaste,
@@ -23,6 +24,11 @@ import { VideoService } from "@/services/video.service"
 export type PreferredPreset = "video" | "audio" | "clip" | "captions" | "thumbnail"
 
 interface HeroSectionProps {
+  headlinePrefix?: string
+  headlineHighlight?: string
+  subtitle?: string
+  showOutputsGrid?: boolean
+  processingStage?: string | null
   onVideoUrlSubmit: (url: string, preset?: PreferredPreset) => void
   onPrefetch?: () => void
   isLoading: boolean
@@ -35,8 +41,21 @@ const HINTS = [
   "youtu.be short link",
 ]
 
+const FACTS = [
+  { icon: Zap, text: "Public Videos & Shorts" },
+  { icon: Video, text: "Direct MP4 & MP3" },
+  { icon: ShieldCheck, text: "No Login Required" },
+]
+
+const LOADING_STAGES = [
+  "Connecting to YouTube...",
+  "Reading available streams...",
+  "Preparing format list...",
+]
+
 const OUTPUTS: {
   id: PreferredPreset
+  href: string
   icon: LucideIcon
   title: string
   detail: string
@@ -44,6 +63,7 @@ const OUTPUTS: {
 }[] = [
   {
     id: "video",
+    href: "/youtube-video-downloader",
     icon: Film,
     title: "Video",
     detail: "Up to 8K, with sound",
@@ -51,6 +71,7 @@ const OUTPUTS: {
   },
   {
     id: "audio",
+    href: "/youtube-to-mp3",
     icon: Music,
     title: "Audio",
     detail: "Extract soundtrack",
@@ -58,6 +79,7 @@ const OUTPUTS: {
   },
   {
     id: "clip",
+    href: "/youtube-clip-trimmer",
     icon: Scissors,
     title: "Clip",
     detail: "Trim exact timestamps",
@@ -65,6 +87,7 @@ const OUTPUTS: {
   },
   {
     id: "captions",
+    href: "/youtube-subtitle-downloader",
     icon: Subtitles,
     title: "Captions",
     detail: "Download or embed subs",
@@ -72,17 +95,12 @@ const OUTPUTS: {
   },
   {
     id: "thumbnail",
+    href: "/youtube-thumbnail-downloader",
     icon: ImageIcon,
     title: "Thumbnail",
     detail: "Full HD video cover",
     tag: "JPG",
   },
-]
-
-const FACTS = [
-  { icon: Zap, text: "Public Videos & Shorts" },
-  { icon: Video, text: "Direct MP4 & MP3" },
-  { icon: ShieldCheck, text: "No Login Required" },
 ]
 
 function useRotatingHint(active: boolean) {
@@ -99,6 +117,11 @@ function useRotatingHint(active: boolean) {
 }
 
 export function HeroSection({
+  headlinePrefix = "YouTube Video",
+  headlineHighlight = "Downloader",
+  subtitle = "Save public YouTube videos, Shorts, audio, trimmed clips, and captions directly to your device. Free, fast, and no account login needed.",
+  showOutputsGrid = true,
+  processingStage,
   onVideoUrlSubmit,
   onPrefetch,
   isLoading,
@@ -108,9 +131,21 @@ export function HeroSection({
   const [value, setValue] = useState("")
   const [error, setError] = useState<string | null>(null)
   const [canPaste, setCanPaste] = useState(false)
-  const [selectedPreset, setSelectedPreset] = useState<PreferredPreset>("video")
+  const [stageIdx, setStageIdx] = useState(0)
 
   const hint = useRotatingHint(!value)
+  const isBusy = isLoading || Boolean(processingStage)
+
+  useEffect(() => {
+    if (!isLoading) {
+      setStageIdx(0)
+      return
+    }
+    const timer = window.setInterval(() => {
+      setStageIdx((prev) => Math.min(prev + 1, LOADING_STAGES.length - 1))
+    }, 1500)
+    return () => window.clearInterval(timer)
+  }, [isLoading])
 
   useEffect(() => {
     setCanPaste(Boolean(navigator.clipboard?.readText))
@@ -163,7 +198,7 @@ export function HeroSection({
       return
     }
     setError(null)
-    onVideoUrlSubmit(trimmed, presetOverride ?? selectedPreset)
+    onVideoUrlSubmit(trimmed, presetOverride ?? "video")
   }
 
   const handlePasteEvent = (e: React.ClipboardEvent<HTMLInputElement>) => {
@@ -192,43 +227,38 @@ export function HeroSection({
     }
   }
 
-  const handleSelectOutput = (preset: PreferredPreset) => {
-    setSelectedPreset(preset)
-    if (value.trim() && VideoService.validateUrl(value.trim())) {
-      submitUrl(value, preset)
-    } else {
-      inputRef.current?.focus()
-    }
-  }
+  const activeStatusText =
+    processingStage || (isLoading ? LOADING_STAGES[stageIdx] : null)
 
   return (
-    <section className="w-full pt-6 pb-4 sm:pt-12 lg:pt-16">
-      <div className="mx-auto grid w-full max-w-6xl grid-cols-1 items-center gap-10 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)] lg:gap-14">
-        <div className="flex min-w-0 flex-col items-center text-center lg:items-start lg:text-left">
-          <h1 className="font-display text-[clamp(2.2rem,9vw,3.2rem)] leading-[0.98] font-extrabold tracking-[-0.035em] break-words text-foreground sm:text-6xl lg:text-[4.5rem]">
-            <span className="block font-medium text-muted-foreground">
-              YouTube Video
-            </span>
-            <span className="block">Downloader</span>
-          </h1>
+    <section className="w-full pt-4 pb-4 sm:pt-10 lg:pt-14">
+      <div className="mx-auto flex w-full max-w-3xl flex-col items-center text-center">
+        <h1 className="font-display text-[clamp(2.15rem,9vw,3.3rem)] leading-[0.98] font-extrabold tracking-[-0.035em] break-words text-foreground sm:text-6xl lg:text-[4.35rem]">
+          <span className="block font-medium text-muted-foreground">
+            {headlinePrefix}
+          </span>
+          <span className="block">{headlineHighlight}</span>
+        </h1>
 
-          <p className="mt-5 max-w-[34rem] text-[16px] leading-relaxed text-muted-foreground sm:text-lg">
-            Save public YouTube videos, Shorts, audio, trimmed clips, and
-            captions directly to your device. Free, fast, and no account login
-            needed.
-          </p>
+        <p className="mt-5 max-w-[36rem] text-[16px] leading-relaxed text-muted-foreground sm:text-lg">
+          {subtitle}
+        </p>
 
-          <form
-            onSubmit={(e) => {
-              e.preventDefault()
-              submitUrl(value)
-            }}
-            className="mt-8 w-full max-w-xl"
-            noValidate
+        <form
+          onSubmit={(e) => {
+            e.preventDefault()
+            submitUrl(value)
+          }}
+          className="mt-8 w-full max-w-2xl"
+          noValidate
+        >
+          <label htmlFor="youtube-url-input" className="sr-only">
+            YouTube link
+          </label>
+          <div
+            className="search-progress-shell"
+            data-active={isBusy ? "true" : "false"}
           >
-            <label htmlFor="youtube-url-input" className="sr-only">
-              YouTube link
-            </label>
             <div
               ref={fieldRef}
               className={`sheet-elevated relative flex w-full flex-wrap items-center gap-1.5 rounded-[22px] p-2 transition-shadow duration-200 focus-within:ring-2 sm:flex-nowrap ${
@@ -259,7 +289,7 @@ export function HeroSection({
                   placeholder="YouTube video or Shorts link"
                   aria-invalid={Boolean(error)}
                   aria-describedby={error ? "youtube-url-error" : undefined}
-                  disabled={isLoading}
+                  disabled={isBusy}
                   className="h-12 w-full bg-transparent px-3 text-base font-normal text-foreground placeholder:text-transparent focus-visible:outline-none sm:text-[15px]"
                 />
                 {!value && (
@@ -283,7 +313,8 @@ export function HeroSection({
                     setError(null)
                     inputRef.current?.focus()
                   }}
-                  className="pop press flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl text-muted-foreground hover:bg-secondary hover:text-foreground"
+                  disabled={isBusy}
+                  className="pop press flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl text-muted-foreground hover:bg-secondary hover:text-foreground disabled:opacity-40"
                   title="Clear input"
                   aria-label="Clear input"
                 >
@@ -294,7 +325,8 @@ export function HeroSection({
                   key="paste"
                   type="button"
                   onClick={handlePasteButton}
-                  className="fade-in press group/paste inline-flex h-10 shrink-0 cursor-pointer items-center gap-1.5 rounded-xl px-3 text-[13px] font-medium text-muted-foreground hover:bg-secondary hover:text-foreground"
+                  disabled={isBusy}
+                  className="fade-in press group/paste inline-flex h-10 shrink-0 cursor-pointer items-center gap-1.5 rounded-xl px-3 text-[13px] font-medium text-muted-foreground hover:bg-secondary hover:text-foreground disabled:opacity-40"
                 >
                   <ClipboardPaste
                     className="h-[17px] w-[17px] transition-transform duration-200 group-hover/paste:-rotate-6"
@@ -305,15 +337,18 @@ export function HeroSection({
               ) : null}
 
               <Button
-                disabled={isLoading}
+                disabled={isBusy}
                 type="submit"
-                aria-busy={isLoading}
+                aria-busy={isBusy}
                 className="group/key h-12 w-full shrink-0 gap-2 rounded-[14px] px-6 text-[15px] sm:w-auto"
               >
-                {isLoading ? (
+                {isBusy ? (
                   <span className="flex items-center gap-2">
-                    <Loader2 className="h-[18px] w-[18px] animate-spin" aria-hidden="true" />
-                    Fetching…
+                    <Loader2
+                      className="h-[18px] w-[18px] animate-spin"
+                      aria-hidden="true"
+                    />
+                    Processing…
                   </span>
                 ) : (
                   <>
@@ -326,97 +361,103 @@ export function HeroSection({
                 )}
               </Button>
             </div>
+          </div>
 
-            {error && (
-              <p
-                id="youtube-url-error"
-                role="alert"
-                className="fade-in mt-2.5 px-1 text-left text-sm font-medium text-destructive"
-              >
-                {error}
-              </p>
-            )}
-          </form>
-
-          <ul
-            className="rise mt-5 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-[13px] font-medium text-muted-foreground lg:justify-start"
-            style={{ "--i": 2 } as React.CSSProperties}
-          >
-            {FACTS.map(({ icon: Icon, text }, i) => (
-              <li key={text} className="flex items-center gap-4">
-                {i > 0 && (
-                  <span
-                    aria-hidden="true"
-                    className="h-3.5 w-px bg-border"
-                  />
-                )}
-                <span className="flex items-center gap-1.5">
-                  <Icon className="h-4 w-4 text-foreground" aria-hidden="true" />
-                  {text}
+          {activeStatusText && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="fade-in mt-3 space-y-1.5 px-2 text-left"
+            >
+              <div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
+                <span>{activeStatusText}</span>
+                <span className="font-mono text-[11px] tabular-nums">
+                  Working
                 </span>
-              </li>
-            ))}
-          </ul>
-        </div>
+              </div>
+              <div className="h-1 w-full overflow-hidden rounded-full bg-secondary">
+                <div className="progress-sweep h-full w-1/3 rounded-full bg-foreground/80" />
+              </div>
+            </div>
+          )}
 
-        {/* Right column: IGDLER-style "One link, every format" panel */}
-        <div
-          className="rise min-w-0 w-full"
-          style={{ "--i": 3 } as React.CSSProperties}
+          {error && (
+            <p
+              id="youtube-url-error"
+              role="alert"
+              className="fade-in mt-2.5 px-1 text-left text-sm font-medium text-destructive"
+            >
+              {error}
+            </p>
+          )}
+        </form>
+
+        <ul
+          className="rise mt-6 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-[13px] font-medium text-muted-foreground"
+          style={{ "--i": 2 } as React.CSSProperties}
         >
-          <div className="sheet-elevated rounded-[28px] p-2">
-            <h2 className="px-4 pt-4 pb-2 font-display text-lg font-bold text-foreground">
-              One link, every format
-            </h2>
-            <ul className="space-y-1">
-              {OUTPUTS.map(({ id, icon: Icon, title, detail, tag }, i) => {
-                const active = selectedPreset === id
-                return (
-                  <li
-                    key={id}
-                    className="rise"
-                    style={{ "--i": 4 + i } as React.CSSProperties}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => handleSelectOutput(id)}
-                      className={`group/row press flex w-full items-center gap-3.5 rounded-[20px] px-3 py-2.5 text-left transition-colors ${
-                        active
-                          ? "bg-secondary/90"
-                          : "hover:bg-secondary/65"
-                      }`}
+          {FACTS.map(({ icon: Icon, text }, i) => (
+            <li key={text} className="flex items-center gap-4">
+              {i > 0 && (
+                <span aria-hidden="true" className="h-3.5 w-px bg-border" />
+              )}
+              <span className="flex items-center gap-1.5">
+                <Icon className="h-4 w-4 text-foreground" aria-hidden="true" />
+                {text}
+              </span>
+            </li>
+          ))}
+        </ul>
+
+        {showOutputsGrid && (
+          <div
+            className="rise mt-10 w-full max-w-4xl text-left"
+            style={{ "--i": 3 } as React.CSSProperties}
+          >
+            <div className="sheet-elevated rounded-[28px] p-3 sm:p-4">
+              <div className="flex items-center justify-between px-3 pt-2 pb-3">
+                <h2 className="font-display text-lg font-bold text-foreground">
+                  One link, every format
+                </h2>
+                <Link
+                  href="/youtube-batch-downloader"
+                  className="text-xs font-medium text-muted-foreground underline decoration-transparent underline-offset-4 transition-[color,text-decoration-color] hover:text-foreground hover:decoration-current"
+                >
+                  Batch queue
+                </Link>
+              </div>
+              <ul className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
+                {OUTPUTS.map(({ id, href, icon: Icon, title, detail, tag }) => (
+                  <li key={id}>
+                    <Link
+                      href={href}
+                      className="group/row press flex items-center gap-3 rounded-[18px] px-3 py-2.5 transition-colors hover:bg-secondary/75"
                     >
-                      <span
-                        className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-[14px] transition-colors duration-200 ${
-                          active
-                            ? "bg-primary text-primary-foreground"
-                            : "bg-secondary text-foreground group-hover/row:bg-primary group-hover/row:text-primary-foreground"
-                        }`}
-                      >
-                        <Icon className="h-5 w-5" aria-hidden="true" />
+                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[12px] bg-secondary text-foreground transition-colors duration-200 group-hover/row:bg-primary group-hover/row:text-primary-foreground">
+                        <Icon className="h-4 w-4" aria-hidden="true" />
                       </span>
                       <span className="min-w-0 flex-1">
-                        <span className="block text-[15px] font-semibold text-foreground">
+                        <span className="block text-[14px] font-semibold text-foreground">
                           {title}
                         </span>
-                        <span className="block truncate text-[13px] text-muted-foreground">
+                        <span className="block truncate text-xs text-muted-foreground">
                           {detail}
                         </span>
                       </span>
-                      <span className="rounded-[6px] bg-secondary px-2 py-1 font-display text-xs font-bold tracking-wide text-muted-foreground tabular-nums transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover/row:-translate-x-1">
+                      <span className="rounded-[6px] bg-secondary px-2 py-0.5 font-display text-[11px] font-bold tracking-wide text-muted-foreground tabular-nums transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover/row:-translate-x-1">
                         {tag}
                       </span>
                       <ArrowRight
-                        className="h-4 w-4 -translate-x-1 text-muted-foreground opacity-0 transition-[transform,opacity] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover/row:translate-x-0 group-hover/row:opacity-100"
+                        className="h-3.5 w-3.5 -translate-x-1 text-muted-foreground opacity-0 transition-[transform,opacity] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover/row:translate-x-0 group-hover/row:opacity-100"
                         aria-hidden="true"
                       />
-                    </button>
+                    </Link>
                   </li>
-                )
-              })}
-            </ul>
+                ))}
+              </ul>
+            </div>
           </div>
-        </div>
+        )}
       </div>
     </section>
   )
