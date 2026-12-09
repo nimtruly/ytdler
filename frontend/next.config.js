@@ -5,7 +5,7 @@ const nextConfig = {
   compress: true,
   poweredByHeader: false,
   experimental: {
-    optimizePackageImports: ["lucide-react", "react-hot-toast"],
+    optimizePackageImports: ["lucide-react"],
   },
   async redirects() {
     return [
