@@ -230,7 +230,7 @@ export default function Home() {
   }, [])
 
   useEffect(() => {
-    const defaultTitle = "YTDLER - YouTube Video, Audio & Clip Downloader"
+    const defaultTitle = "YTDLER - Online Video, Audio & Clip Downloader"
     if (
       jobProgress &&
       (jobProgress.status === "queued" ||

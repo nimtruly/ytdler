@@ -19,9 +19,9 @@ const inter = Inter({
 });
 
 export const metadata: Metadata = {
-  title: "YTDLER - YouTube Video, Audio & Clip Downloader",
+  title: "YTDLER - Online Video, Audio & Clip Downloader",
   description:
-    "Save public YouTube videos, Shorts, audio, trimmed clips, HD thumbnails, and SRT/VTT captions directly to your device. Free, fast, and no account login needed.",
+    "Save public videos, vertical clips, audio tracks, trimmed segments, HD covers, and SRT/VTT captions straight to your device. Fast, free, and no account needed.",
 };
 
 const themeInitScript = `

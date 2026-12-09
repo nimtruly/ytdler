@@ -2,10 +2,10 @@ import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "YTDLER - YouTube Media Downloader",
+    name: "YTDLER - Online Video & Audio Downloader",
     short_name: "YTDLER",
     description:
-      "Save public YouTube videos, Shorts, audio, trimmed clips, HD thumbnails, and SRT/VTT captions.",
+      "Save public videos, short clips, audio tracks, trimmed segments, HD thumbnails, and SRT/VTT captions.",
     start_url: "/",
     display: "standalone",
     background_color: "#111110",
