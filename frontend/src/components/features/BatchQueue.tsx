@@ -214,7 +214,7 @@ export function BatchQueue({
                   }
                   setRawUrls((prev) => (prev ? `${prev}\n${text}` : text))
                 } catch {
-                  toast.error("Clipboard blocked — paste with Ctrl+V")
+                  toast.error("Clipboard blocked - paste with Ctrl+V")
                 }
               }}
               className="inline-flex items-center gap-1 rounded-md bg-background px-2 py-1 text-xs font-medium text-foreground transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
