@@ -63,6 +63,7 @@ router.post(
 );
 router.get("/jobs/:jobId/events", videoController.streamJobEvents);
 router.get("/jobs/:jobId/file", videoController.downloadJobFile);
+router.head("/jobs/:jobId/file", videoController.downloadJobFile);
 
 // Download subtitles (SRT / VTT)
 router.get("/subtitles", subtitlesLimiter, videoController.downloadSubtitles);
