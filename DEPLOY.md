@@ -7,8 +7,8 @@ This guide covers deploying YTDLER for $0/month using **Oracle Cloud Infrastruct
 ## 1. Choose Your Architecture
 
 ### Option A: Split Deployment (Recommended)
-- **Frontend (`frontend/`)**: Vercel (Free Hobby) or Cloudflare Pages (Free)
-  - Global edge CDN for all 22 static Next.js routes, automatic HTTPS, instant deploys on `git push`.
+- **Frontend (`frontend/`)**: **Cloudflare Pages** (Free, unlimited bandwidth)
+  - Serves all 27 static Next.js routes from `frontend/out` via global edge CDN with automatic HTTPS, `_headers` security/cache rules, and `_redirects`.
 - **Backend (`backend/`)**: Oracle Cloud Always Free VM (`VM.Standard.A1.Flex`, Ubuntu 24.04 ARM64)
   - Up to **4 OCPUs, 24 GB RAM, 200 GB boot volume, and 10 TB/month free outbound transfer**.
   - Runs Express, `yt-dlp`, `ffmpeg`, and `aria2c` behind **Caddy** (automatic HTTPS + SSE streaming).
@@ -35,12 +35,30 @@ This guide covers deploying YTDLER for $0/month using **Oracle Cloud Infrastruct
    - Add Ingress Rule: Source `0.0.0.0/0`, Protocol `TCP`, Destination Port `80`.
    - Add Ingress Rule: Source `0.0.0.0/0`, Protocol `TCP`, Destination Port `443`.
    - Keep port `3001` closed to the public internet (Caddy proxies to it locally).
-2. **DNS Records**:
-   - Point an `A` record for `api.ytdler.live` (and `ytdler.live` if using Option B) to your Oracle VM's public IPv4 address.
+2. **DNS Records (Cloudflare)**:
+   - Add an `A` record for `api.ytdler.live` pointing to your Oracle VM's public IPv4 address with **Proxy status: DNS only (grey cloud)**.
+   - Important: Keep Cloudflare orange-cloud proxy **OFF** on `api.ytdler.live` because Cloudflare's free proxy enforces a 100-second timeout that can interrupt large 4K downloads or long SSE streams. Caddy on Oracle handles Let's Encrypt HTTPS directly.
 
 ---
 
-## 3. Install System Dependencies on the VM
+## 3. Quick One-Command Backend Setup on Oracle VM
+
+SSH into your Oracle VM, clone the repository, and run the automated setup script:
+
+```bash
+ssh ubuntu@<YOUR_ORACLE_PUBLIC_IP>
+git clone https://github.com/nimtruly/ytdler.git
+cd ytdler
+bash deploy/setup-oracle.sh
+```
+
+The script automatically opens ports 80/443 in `iptables`, installs Node.js 20, `ffmpeg`, `aria2`, `python3`, `pm2`, `caddy`, and the matching `yt-dlp` binary, builds `backend`, writes `backend/.env`, starts PM2 using `backend/ecosystem.config.js`, configures Caddy for `api.ytdler.live` with `flush_interval -1`, and adds the weekly `yt-dlp -U` cron job.
+
+If you prefer manual step-by-step installation, follow Sections 3b through 5 below.
+
+---
+
+## 3b. Manual System Dependencies on the VM
 
 SSH into your Oracle VM:
 
@@ -188,17 +206,23 @@ Caddy automatically provisions and renews Let's Encrypt TLS certificates.
 
 ---
 
-## 6. Deploy the Frontend (Option A: Vercel)
+## 6. Deploy the Frontend (Option A: Cloudflare Pages)
 
-1. Go to [vercel.com](https://vercel.com) and import `nimtruly/ytdler`.
-2. Set **Root Directory** to `frontend`.
-3. Add Environment Variable:
+1. Open **Cloudflare Dashboard -> Workers & Pages -> Create -> Pages -> Connect to Git** and select `nimtruly/ytdler`.
+2. Configure Build Settings:
+   - **Production branch**: `main`
+   - **Root directory**: `frontend`
+   - **Build command**: `npm run build`
+   - **Build output directory**: `out`
+3. Add Environment Variables:
    - `NEXT_PUBLIC_API_URL` = `https://api.ytdler.live`
    - `NEXT_PUBLIC_SITE_URL` = `https://ytdler.live`
-4. Click **Deploy**.
-5. Make sure `FRONTEND_URL` in `backend/.env` matches your deployed Vercel domain, then restart the backend:
+   - `NODE_VERSION` = `20`
+4. Click **Save and Deploy**. Cloudflare automatically reads `frontend/public/_headers` (security + immutable cache rules) and `frontend/public/_redirects` (308 redirects).
+5. In the Pages project, open **Custom domains** and attach `ytdler.live` (and `www.ytdler.live`).
+6. Confirm `CORS_ORIGIN` in `backend/.env` includes `https://ytdler.live,https://www.ytdler.live` and reload PM2 if edited:
    ```bash
-   pm2 restart ytdler-backend --update-env
+   pm2 reload ytdler-backend --update-env
    ```
 
 ---
