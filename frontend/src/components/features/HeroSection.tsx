@@ -128,6 +128,7 @@ export function HeroSection({
 }: HeroSectionProps) {
   const fieldRef = useRef<HTMLDivElement | null>(null)
   const inputRef = useRef<HTMLInputElement | null>(null)
+  const prefetchTimerRef = useRef<number | null>(null)
   const [value, setValue] = useState("")
   const [error, setError] = useState<string | null>(null)
   const [canPaste, setCanPaste] = useState(false)
@@ -199,6 +200,26 @@ export function HeroSection({
     }
     setError(null)
     onVideoUrlSubmit(trimmed, presetOverride ?? "video")
+  }
+
+  useEffect(() => {
+    return () => {
+      if (prefetchTimerRef.current) {
+        window.clearTimeout(prefetchTimerRef.current)
+      }
+    }
+  }, [])
+
+  const scheduleUrlPrefetch = (raw: string) => {
+    if (prefetchTimerRef.current) {
+      window.clearTimeout(prefetchTimerRef.current)
+    }
+    const trimmed = raw.trim()
+    if (!trimmed || !VideoService.validateUrl(trimmed)) return
+    prefetchTimerRef.current = window.setTimeout(() => {
+      VideoService.prefetchVideoInfo(trimmed)
+      onPrefetch?.()
+    }, 250)
   }
 
   const handlePasteEvent = (e: React.ClipboardEvent<HTMLInputElement>) => {
@@ -273,9 +294,12 @@ export function HeroSection({
                   name="url"
                   ref={inputRef}
                   value={value}
+                  onFocus={() => onPrefetch?.()}
                   onChange={(e) => {
-                    setValue(e.target.value)
+                    const nextVal = e.target.value
+                    setValue(nextVal)
                     if (error) setError(null)
+                    scheduleUrlPrefetch(nextVal)
                   }}
                   onPaste={handlePasteEvent}
                   type="text"
@@ -353,7 +377,7 @@ export function HeroSection({
                 ) : (
                   <>
                     <Download
-                      className="h-[18px] w-[18px] transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover/key:translate-y-0.5"
+                      className="h-[18px] w-[18px] transition-transform duration-300 ease-out-expo group-hover/key:translate-y-0.5"
                       aria-hidden="true"
                     />
                     Download
@@ -444,11 +468,11 @@ export function HeroSection({
                           {detail}
                         </span>
                       </span>
-                      <span className="rounded-[6px] bg-secondary px-2 py-0.5 font-display text-[11px] font-bold tracking-wide text-muted-foreground tabular-nums transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover/row:-translate-x-1">
+                      <span className="rounded-[6px] bg-secondary px-2 py-0.5 font-display text-[11px] font-bold tracking-wide text-muted-foreground tabular-nums transition-transform duration-300 ease-out-expo group-hover/row:-translate-x-1">
                         {tag}
                       </span>
                       <ArrowRight
-                        className="h-3.5 w-3.5 -translate-x-1 text-muted-foreground opacity-0 transition-[transform,opacity] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover/row:translate-x-0 group-hover/row:opacity-100"
+                        className="h-3.5 w-3.5 -translate-x-1 text-muted-foreground opacity-0 transition-[transform,opacity] duration-300 ease-out-expo group-hover/row:translate-x-0 group-hover/row:opacity-100"
                         aria-hidden="true"
                       />
                     </Link>

@@ -36,6 +36,8 @@ const themeInitScript = `
 })();
 `;
 
+const API_ORIGIN = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001";
+
 export default function RootLayout({
   children,
 }: Readonly<{
@@ -49,6 +51,8 @@ export default function RootLayout({
     >
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
+        <link rel="preconnect" href={API_ORIGIN} crossOrigin="anonymous" />
+        <link rel="dns-prefetch" href={API_ORIGIN} />
         <link rel="preconnect" href="https://i.ytimg.com" />
         <link rel="dns-prefetch" href="https://i.ytimg.com" />
       </head>
