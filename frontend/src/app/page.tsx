@@ -2,11 +2,11 @@
 
 import { useCallback, useEffect, useState } from "react"
 import dynamic from "next/dynamic"
-import { motion, AnimatePresence } from "framer-motion"
 import { ArrowLeft } from "lucide-react"
 import { toast } from "react-hot-toast"
 import { AppHeader, type WorkspaceMode } from "@/components/features/AppHeader"
 import { HeroSection } from "@/components/features/HeroSection"
+import { RecentHistory } from "@/components/features/RecentHistory"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useDownloadHistory } from "@/hooks/useDownloadHistory"
@@ -21,22 +21,39 @@ const loadFormatsTable = () =>
   import("@/components/features/FormatsTable").then((m) => m.FormatsTable)
 const loadBatchQueue = () =>
   import("@/components/features/BatchQueue").then((m) => m.BatchQueue)
-const loadRecentHistory = () =>
-  import("@/components/features/RecentHistory").then((m) => m.RecentHistory)
 
 const VideoPreview = dynamic(loadVideoPreview, {
-  loading: () => <Skeleton className="h-[420px] w-full rounded-2xl" />,
+  loading: () => <Skeleton className="h-[380px] w-full rounded-xl" />,
 })
 
 const DownloadPanel = dynamic(loadDownloadPanel, {
-  loading: () => <Skeleton className="h-[420px] w-full rounded-2xl" />,
+  loading: () => <Skeleton className="h-[380px] w-full rounded-xl" />,
 })
 
 const FormatsTable = dynamic(loadFormatsTable)
 const BatchQueue = dynamic(loadBatchQueue, {
-  loading: () => <Skeleton className="h-[340px] w-full rounded-2xl" />,
+  loading: () => <Skeleton className="h-[320px] w-full rounded-xl" />,
 })
-const RecentHistory = dynamic(loadRecentHistory)
+
+function updateBrowserUrl(params: { v?: string | null; mode?: WorkspaceMode }) {
+  if (typeof window === "undefined") return
+  const next = new URL(window.location.href)
+  if (params.mode === "batch") {
+    next.searchParams.set("mode", "batch")
+    next.searchParams.delete("v")
+  } else {
+    next.searchParams.delete("mode")
+    if (params.v) {
+      next.searchParams.set("v", params.v)
+    } else {
+      next.searchParams.delete("v")
+    }
+  }
+  const relative = `${next.pathname}${next.search}`
+  if (relative !== `${window.location.pathname}${window.location.search}`) {
+    window.history.pushState({}, "", relative)
+  }
+}
 
 export default function Home() {
   const [mode, setMode] = useState<WorkspaceMode>("single")
@@ -48,6 +65,11 @@ export default function Home() {
   const [isHistoryOpen, setIsHistoryOpen] = useState(false)
   const [statusMessage, setStatusMessage] = useState("")
 
+  // Shared clip trim state synced between VideoPreview timeline and DownloadPanel
+  const [trimEnabled, setTrimEnabled] = useState(false)
+  const [clipStartSec, setClipStartSec] = useState(0)
+  const [clipEndSec, setClipEndSec] = useState(0)
+
   const { items: historyItems, addHistoryItem, removeHistoryItem, clearHistory } =
     useDownloadHistory()
 
@@ -57,12 +79,89 @@ export default function Home() {
     void loadFormatsTable()
   }, [])
 
-  const handleBack = useCallback(() => {
+  const applyLoadedVideo = useCallback(
+    (url: string, data: VideoInfo, syncUrl: boolean) => {
+      setVideoData(data)
+      setVideoUrl(url)
+      setMode("single")
+      setStep("result")
+      setIsHistoryOpen(false)
+      setTrimEnabled(false)
+      setClipStartSec(0)
+      setClipEndSec(Math.max(1, Math.floor(data.duration || 0)))
+      setStatusMessage(`Loaded ${data.title}`)
+      if (syncUrl && data.id) {
+        updateBrowserUrl({ v: data.id, mode: "single" })
+      }
+    },
+    [],
+  )
+
+  const handleBack = useCallback((syncUrl: boolean = true) => {
     setStep("hero")
     setVideoData(null)
     setVideoUrl("")
+    setTrimEnabled(false)
     setStatusMessage("Returned to URL input.")
+    if (syncUrl) {
+      updateBrowserUrl({ v: null, mode: "single" })
+    }
   }, [])
+
+  const fetchVideoInfo = useCallback(
+    async (url: string, syncUrl: boolean = true) => {
+      const trimmedUrl = url.trim()
+      prefetchResultChunks()
+      setIsLoading(true)
+      setStatusMessage("Fetching video metadata...")
+      const loadingToast = toast.loading("Fetching video details...")
+
+      try {
+        const data = await VideoService.getVideoInfo(trimmedUrl)
+        applyLoadedVideo(trimmedUrl, data, syncUrl)
+        toast.dismiss(loadingToast)
+        toast.success("Video ready")
+      } catch (error) {
+        toast.dismiss(loadingToast)
+        const message =
+          error instanceof Error
+            ? error.message
+            : "Failed to fetch video details. Check the URL and try again."
+        setStatusMessage(message)
+        toast.error(message)
+        console.error(error)
+      } finally {
+        setIsLoading(false)
+      }
+    },
+    [applyLoadedVideo, prefetchResultChunks],
+  )
+
+  // Restore state from URL query params on mount & browser Back/Forward
+  useEffect(() => {
+    const syncFromLocation = () => {
+      const params = new URLSearchParams(window.location.search)
+      const urlMode = params.get("mode")
+      const videoId = params.get("v")
+
+      if (urlMode === "batch") {
+        setMode("batch")
+        return
+      }
+
+      setMode("single")
+      if (videoId && /^[a-zA-Z0-9_-]{11}$/.test(videoId)) {
+        const canonical = `https://www.youtube.com/watch?v=${videoId}`
+        void fetchVideoInfo(canonical, false)
+      } else {
+        handleBack(false)
+      }
+    }
+
+    syncFromLocation()
+    window.addEventListener("popstate", syncFromLocation)
+    return () => window.removeEventListener("popstate", syncFromLocation)
+  }, [fetchVideoInfo, handleBack])
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -70,7 +169,7 @@ export default function Home() {
         if (isHistoryOpen) {
           setIsHistoryOpen(false)
         } else if (step === "result") {
-          handleBack()
+          handleBack(true)
         }
       }
     }
@@ -78,46 +177,13 @@ export default function Home() {
     return () => window.removeEventListener("keydown", onKeyDown)
   }, [isHistoryOpen, step, handleBack])
 
-  const fetchVideoInfo = async (url: string) => {
-    const trimmedUrl = url.trim()
-    prefetchResultChunks()
-    setIsLoading(true)
-    setStatusMessage("Fetching video metadata...")
-    const loadingToast = toast.loading("Fetching video details...")
-
-    try {
-      const data = await VideoService.getVideoInfo(trimmedUrl)
-
-      setVideoData(data)
-      setVideoUrl(trimmedUrl)
-      setMode("single")
-      setStep("result")
-      setIsHistoryOpen(false)
-      setStatusMessage(`Loaded ${data.title}`)
-      toast.dismiss(loadingToast)
-      toast.success("Video ready")
-    } catch (error) {
-      toast.dismiss(loadingToast)
-      const message =
-        error instanceof Error
-          ? error.message
-          : "Failed to fetch video details. Please check the URL."
-      setStatusMessage(message)
-      toast.error(message)
-      console.error(error)
-    } finally {
-      setIsLoading(false)
-    }
-  }
-
   const handleDownload = (request: DownloadRequest) => {
     setIsDownloading(true)
     const label = request.format === "audio" ? "audio" : "video"
     setStatusMessage(`Starting ${label} download...`)
-    toast.success(
-      "Download started — your browser will save the file once ready.",
-      { duration: 4500 },
-    )
+    toast.success("Download started — file will save once ready.", {
+      duration: 4000,
+    })
 
     try {
       const downloadUrl = VideoService.getDownloadUrl(request)
@@ -161,10 +227,7 @@ export default function Home() {
 
   const handleBatchSelect = (url: string, info: VideoInfo) => {
     prefetchResultChunks()
-    setVideoUrl(url)
-    setVideoData(info)
-    setMode("single")
-    setStep("result")
+    applyLoadedVideo(url, info, true)
   }
 
   const handleBatchHistory = (
@@ -195,8 +258,14 @@ export default function Home() {
         mode={mode}
         onModeChange={(nextMode) => {
           setMode(nextMode)
-          if (nextMode === "single" && !videoData) {
-            setStep("hero")
+          if (nextMode === "batch") {
+            updateBrowserUrl({ mode: "batch" })
+          } else {
+            updateBrowserUrl({
+              v: videoData?.id || null,
+              mode: "single",
+            })
+            if (!videoData) setStep("hero")
           }
         }}
         historyCount={historyItems.length}
@@ -204,14 +273,14 @@ export default function Home() {
         onToggleHistory={() => setIsHistoryOpen((v) => !v)}
         onResetHome={() => {
           setMode("single")
-          handleBack()
+          handleBack(true)
           setIsHistoryOpen(false)
         }}
       />
 
       <main
         id="main-content"
-        className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 md:py-10"
+        className="mx-auto w-full max-w-5xl flex-1 px-4 py-6 sm:px-6 md:py-8"
       >
         <div role="status" aria-live="polite" className="sr-only">
           {statusMessage}
@@ -220,7 +289,7 @@ export default function Home() {
         {isHistoryOpen && (
           <RecentHistory
             items={historyItems}
-            onInspect={(url) => void fetchVideoInfo(url)}
+            onInspect={(url) => void fetchVideoInfo(url, true)}
             onRedownload={handleRedownloadHistory}
             onRemove={removeHistoryItem}
             onClear={clearHistory}
@@ -233,74 +302,92 @@ export default function Home() {
             onSelectVideo={handleBatchSelect}
             onRecordHistory={handleBatchHistory}
           />
-        ) : (
-          <AnimatePresence mode="wait">
-            {step === "hero" || !videoData ? (
-              <HeroSection
-                key="hero"
-                onVideoUrlSubmit={fetchVideoInfo}
-                onPrefetch={prefetchResultChunks}
-                isLoading={isLoading}
+        ) : step === "hero" || !videoData ? (
+          <>
+            <HeroSection
+              onVideoUrlSubmit={(url) => void fetchVideoInfo(url, true)}
+              onPrefetch={prefetchResultChunks}
+              isLoading={isLoading}
+            />
+            {!isHistoryOpen && (
+              <RecentHistory
+                inline
+                items={historyItems}
+                onInspect={(url) => void fetchVideoInfo(url, true)}
+                onRedownload={handleRedownloadHistory}
+                onRemove={removeHistoryItem}
+                onClear={clearHistory}
               />
-            ) : (
-              <motion.div
-                key="result"
-                initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -8 }}
-                transition={{ duration: 0.2 }}
-                className="space-y-6"
+            )}
+          </>
+        ) : (
+          <div className="space-y-6">
+            <div className="flex items-center justify-between gap-2">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => handleBack(true)}
+                className="group -ml-2 h-9 px-2 text-muted-foreground hover:text-foreground"
               >
-                <div className="flex items-center justify-between gap-2">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={handleBack}
-                    className="group -ml-2 h-9 px-2 text-muted-foreground hover:text-foreground"
-                  >
-                    <ArrowLeft
-                      className="mr-1.5 h-4 w-4 transition-transform group-hover:-translate-x-0.5"
-                      aria-hidden="true"
-                    />
-                    New URL
-                  </Button>
-                  <span className="hidden text-xs text-muted-foreground sm:inline">
-                    Press <kbd className="rounded border border-border bg-secondary px-1.5 py-0.5 font-sans text-[11px] font-medium text-foreground">Esc</kbd> to search another video
-                  </span>
-                </div>
+                <ArrowLeft
+                  className="mr-1.5 h-4 w-4 transition-transform group-hover:-translate-x-0.5"
+                  aria-hidden="true"
+                />
+                New URL
+              </Button>
+              <span className="hidden font-mono text-[11px] text-muted-foreground sm:inline">
+                Esc to close
+              </span>
+            </div>
 
-                <div className="grid gap-6 lg:grid-cols-12">
-                  <div className="lg:col-span-6">
-                    <VideoPreview video={videoData} videoUrl={videoUrl} />
-                  </div>
-                  <div className="lg:col-span-6">
-                    <DownloadPanel
-                      key={videoData.id || "panel"}
-                      videoUrl={videoUrl}
-                      videoData={videoData}
-                      onDownload={handleDownload}
-                      isDownloading={isDownloading}
-                    />
-                  </div>
-                </div>
-
-                <FormatsTable
+            <div className="grid gap-8 lg:grid-cols-12">
+              <div className="lg:col-span-7">
+                <VideoPreview
+                  video={videoData}
                   videoUrl={videoUrl}
-                  formats={videoData.formats}
+                  trimEnabled={trimEnabled}
+                  startSec={clipStartSec}
+                  endSec={clipEndSec}
+                  onChangeRange={(s, e) => {
+                    setClipStartSec(s)
+                    setClipEndSec(e)
+                  }}
+                />
+              </div>
+              <div className="lg:col-span-5">
+                <DownloadPanel
+                  key={videoData.id || "panel"}
+                  videoUrl={videoUrl}
+                  videoData={videoData}
+                  trimEnabled={trimEnabled}
+                  startSec={clipStartSec}
+                  endSec={clipEndSec}
+                  onToggleTrim={setTrimEnabled}
+                  onChangeRange={(s, e) => {
+                    setClipStartSec(s)
+                    setClipEndSec(e)
+                  }}
                   onDownload={handleDownload}
                   isDownloading={isDownloading}
                 />
-              </motion.div>
-            )}
-          </AnimatePresence>
+              </div>
+            </div>
+
+            <FormatsTable
+              videoUrl={videoUrl}
+              formats={videoData.formats}
+              onDownload={handleDownload}
+              isDownloading={isDownloading}
+            />
+          </div>
         )}
       </main>
 
-      <footer className="border-t border-border py-5">
-        <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-2 px-4 text-xs text-muted-foreground sm:flex-row sm:px-6">
-          <p>ytdler — YouTube video, audio, clip &amp; caption downloader</p>
-          <p>Only download media you have permission to save.</p>
+      <footer className="py-6">
+        <div className="mx-auto flex max-w-5xl flex-col items-center justify-between gap-2 px-4 text-xs text-muted-foreground sm:flex-row sm:px-6">
+          <p className="font-mono">ytdler</p>
+          <p>Download only media you have permission to save.</p>
         </div>
       </footer>
     </div>
