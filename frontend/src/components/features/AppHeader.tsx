@@ -4,7 +4,7 @@ import { useEffect, useRef } from "react"
 import Link from "next/link"
 import { ChevronDown, History, ListVideo, Moon, Sun } from "lucide-react"
 import { useTheme } from "@/components/features/ThemeProvider"
-import { YOUTUBE_TOOLS } from "@/config/tools"
+import { TOOL_NAV_ITEMS } from "@/config/tool-nav"
 
 export type WorkspaceMode = "single" | "batch"
 
@@ -101,7 +101,7 @@ export function AppHeader({
             </summary>
             <div className="sheet-elevated pop-in absolute right-0 top-full z-50 mt-2 w-64 rounded-[20px] p-2">
               <ul className="space-y-0.5">
-                {YOUTUBE_TOOLS.map((t) => (
+                {TOOL_NAV_ITEMS.map((t) => (
                   <li key={t.slug}>
                     <Link
                       href={`/${t.slug}`}
