@@ -60,13 +60,13 @@ export function FormatsTable({
   return (
     <section
       aria-label="Stream inspector"
-      className="surface-quiet overflow-hidden rounded-xl"
+      className="sheet-elevated overflow-hidden rounded-[24px]"
     >
       <button
         type="button"
         onClick={() => setExpanded((v) => !v)}
         aria-expanded={expanded}
-        className="flex w-full items-center justify-between gap-3 px-5 py-3.5 text-left transition-colors hover:bg-secondary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        className="press flex w-full items-center justify-between gap-3 px-6 py-4 text-left transition-colors hover:bg-secondary/50"
       >
         <div className="flex items-center gap-2.5">
           <SlidersHorizontal
