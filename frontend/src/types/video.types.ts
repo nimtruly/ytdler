@@ -4,6 +4,17 @@ export interface SubtitleTrack {
   isAuto: boolean;
 }
 
+export interface ServerlessStream {
+  itag: number;
+  ext: string;
+  resolution: string;
+  kind: "muxed" | "video-only" | "audio-only";
+  codec: string;
+  bitrateKbps?: number;
+  filesize?: number;
+  fps?: number;
+}
+
 export interface VideoInfo {
   id: string;
   title: string;
@@ -15,6 +26,8 @@ export interface VideoInfo {
   uploadDate?: string;
   formats: VideoFormat[];
   subtitles?: SubtitleTrack[];
+  serverlessStreams?: ServerlessStream[];
+  backendOffline?: boolean;
 }
 
 export interface VideoFormat {

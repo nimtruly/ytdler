@@ -1,7 +1,16 @@
 "use client"
 
 import { useMemo, useState } from "react"
-import { Download, FileAudio, FileVideo, Gauge, Scissors, Subtitles } from "lucide-react"
+import {
+  ChevronDown,
+  Download,
+  FileAudio,
+  FileVideo,
+  Gauge,
+  Scissors,
+  Subtitles,
+  WifiOff,
+} from "lucide-react"
 import { toast } from "react-hot-toast"
 import { Button } from "@/components/ui/button"
 import {
@@ -18,6 +27,7 @@ import { VideoService } from "@/services/video.service"
 import type {
   DownloadJobProgress,
   DownloadRequest,
+  ServerlessStream,
   VideoFormat,
   VideoInfo,
 } from "@/types/video.types"
@@ -149,7 +159,11 @@ export function DownloadPanel({
   const [customBitrateEnabled, setCustomBitrateEnabled] = useState(false)
   const [selectedVideoFormatId, setSelectedVideoFormatId] = useState<string>("auto")
   const [selectedAudioFormatId, setSelectedAudioFormatId] = useState<string>("auto")
+  const [directExpanded, setDirectExpanded] = useState(
+    Boolean(videoData?.backendOffline),
+  )
   const [startInput, setStartInput] = useState<string | null>(null)
+  const isBackendOffline = Boolean(videoData?.backendOffline)
   const [endInput, setEndInput] = useState<string | null>(null)
   const [trimError, setTrimError] = useState<string | null>(null)
 
@@ -370,6 +384,181 @@ export function DownloadPanel({
     toast.success(`Downloading ${subLang.toUpperCase()} captions (.${subFmt})...`)
   }
 
+  const directStreams = useMemo<ServerlessStream[]>(() => {
+    if (videoData?.serverlessStreams && videoData.serverlessStreams.length > 0) {
+      return videoData.serverlessStreams
+    }
+    const formats = videoData?.formats || []
+    const list: ServerlessStream[] = []
+    for (const f of formats) {
+      const itag = Number(f.formatId)
+      if (!Number.isInteger(itag) || itag <= 0) continue
+      const hasV = Boolean(f.vcodec && f.vcodec !== "none")
+      const hasA = Boolean(f.acodec && f.acodec !== "none")
+      if (!hasV && !hasA) continue
+      const kind: ServerlessStream["kind"] =
+        hasV && hasA ? "muxed" : hasV ? "video-only" : "audio-only"
+      const h = getHeight(f.resolution || "")
+      list.push({
+        itag,
+        ext: f.ext,
+        resolution: kind === "audio-only" ? "audio" : h > 0 ? `${h}p` : f.resolution,
+        kind,
+        codec: formatCodecBadge(hasV ? f.vcodec : f.acodec) || f.ext.toUpperCase(),
+        bitrateKbps: getStreamBitrateKbps(f, kind === "audio-only" ? "audio" : "video") || undefined,
+        filesize: f.filesize,
+        fps: f.fps,
+      })
+    }
+    list.sort((a, b) => {
+      const rank = { muxed: 0, "video-only": 1, "audio-only": 2 }
+      if (rank[a.kind] !== rank[b.kind]) return rank[a.kind] - rank[b.kind]
+      const hA = parseInt(a.resolution, 10) || 0
+      const hB = parseInt(b.resolution, 10) || 0
+      if (hA !== hB) return hB - hA
+      return (b.bitrateKbps || 0) - (a.bitrateKbps || 0)
+    })
+    return list
+  }, [videoData?.serverlessStreams, videoData?.formats])
+
+  const handleDirectStreamDownload = (stream: ServerlessStream) => {
+    const baseTitle = videoData?.title || "video"
+    const tag =
+      stream.kind === "muxed"
+        ? `${stream.resolution} muxed`
+        : stream.kind === "video-only"
+          ? `${stream.resolution} video-only`
+          : `${stream.bitrateKbps ? `${stream.bitrateKbps}kbps ` : ""}audio-only`
+
+    if (isBackendOffline && videoData?.id) {
+      const dlUrl = VideoService.getServerlessDownloadUrl(
+        videoData.id,
+        stream.itag,
+        `${baseTitle} (${tag})`,
+      )
+      VideoService.triggerBrowserDownload(dlUrl)
+      toast.success(`Starting direct ${tag} download...`)
+      return
+    }
+
+    if (stream.kind === "audio-only") {
+      onDownload({
+        url: videoUrl,
+        format: "audio",
+        audioFormatId: String(stream.itag),
+        audioFormat: stream.ext === "webm" ? "opus" : "m4a",
+        suffix: `(${tag})`,
+      })
+    } else if (stream.kind === "muxed") {
+      onDownload({
+        url: videoUrl,
+        format: "video",
+        formatId: String(stream.itag),
+        container: stream.ext === "webm" ? "webm" : "mp4",
+        suffix: `(${tag})`,
+      })
+    } else if (videoData?.id) {
+      // Unmuxed video-only direct stream via serverless proxy (preserves exact video-only stream)
+      const dlUrl = VideoService.getServerlessDownloadUrl(
+        videoData.id,
+        stream.itag,
+        `${baseTitle} (${tag})`,
+      )
+      VideoService.triggerBrowserDownload(dlUrl)
+      toast.success(`Downloading ${tag} stream...`)
+    }
+  }
+
+  const directOutputsBlock = directStreams.length > 0 && (
+    <div
+      className={`rounded-xl bg-secondary/70 p-3.5 ${
+        isBackendOffline ? "mb-5" : "mt-4"
+      }`}
+    >
+      <button
+        type="button"
+        onClick={() => setDirectExpanded((v) => !v)}
+        aria-expanded={directExpanded || isBackendOffline}
+        className="flex w-full items-center justify-between gap-2 text-left"
+      >
+        <div>
+          <span className="text-sm font-medium text-foreground">
+            {isBackendOffline
+              ? "Serverless direct downloads"
+              : "Direct & unmuxed formats"}
+          </span>
+          <p className="mt-0.5 text-[11px] text-muted-foreground">
+            360p muxed (with audio), video-only (no audio), and audio-only streams
+          </p>
+        </div>
+        {!isBackendOffline && (
+          <ChevronDown
+            className={`h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200 ${
+              directExpanded ? "rotate-180" : ""
+            }`}
+            aria-hidden="true"
+          />
+        )}
+      </button>
+
+      {(directExpanded || isBackendOffline) && (
+        <ul className="mt-3 max-h-64 space-y-1.5 overflow-y-auto pr-0.5">
+          {directStreams.map((stream) => {
+            const size = formatBytes(stream.filesize)
+            const kindLabel =
+              stream.kind === "muxed"
+                ? "Muxed · Video + Audio"
+                : stream.kind === "video-only"
+                  ? "Video only · No audio"
+                  : "Audio only"
+            return (
+              <li
+                key={`${stream.kind}-${stream.itag}`}
+                className="flex items-center justify-between gap-2 rounded-lg bg-background px-3 py-2"
+              >
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5 text-xs font-medium text-foreground">
+                    <span className="font-mono">
+                      {stream.kind === "audio-only"
+                        ? stream.bitrateKbps
+                          ? `${stream.bitrateKbps} kbps`
+                          : "Audio"
+                        : `${stream.resolution}${stream.fps && stream.fps > 30 ? stream.fps : ""}`}
+                    </span>
+                    <span className="rounded bg-secondary px-1.5 py-0.5 font-mono text-[10px] uppercase text-muted-foreground">
+                      .{stream.ext}
+                    </span>
+                    <span className="text-[11px] text-muted-foreground">
+                      {stream.codec}
+                    </span>
+                    {size && (
+                      <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
+                        ~{size}
+                      </span>
+                    )}
+                  </div>
+                  <p className="mt-0.5 text-[11px] text-muted-foreground">
+                    {kindLabel}
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => handleDirectStreamDownload(stream)}
+                  className="h-8 shrink-0 gap-1 rounded-lg bg-secondary px-2.5 text-xs hover:bg-primary hover:text-primary-foreground"
+                >
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                  Save
+                </Button>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+    </div>
+  )
+
   return (
     <section
       aria-labelledby="download-options-heading"
@@ -382,14 +571,29 @@ export function DownloadPanel({
         >
           Export
         </h2>
-        {estimatedSize && (
+        {estimatedSize && !isBackendOffline && (
           <span className="font-mono text-xs tabular-nums text-muted-foreground">
             ~{estimatedSize}
           </span>
         )}
       </div>
 
-      <div className="flex-1 space-y-5">
+      {isBackendOffline && (
+        <div
+          role="status"
+          className="mb-4 flex items-start gap-2.5 rounded-xl bg-secondary/80 px-3.5 py-3 text-xs leading-relaxed text-muted-foreground"
+        >
+          <WifiOff className="mt-0.5 h-4 w-4 shrink-0 text-foreground" aria-hidden="true" />
+          <span>
+            High-quality muxing server is temporarily offline. Direct 360p muxed,
+            video-only, and audio-only downloads are active via serverless mode.
+          </span>
+        </div>
+      )}
+
+      {isBackendOffline && directOutputsBlock}
+
+      <div className={`flex-1 space-y-5 ${isBackendOffline ? "opacity-50 pointer-events-none select-none" : ""}`}>
         {/* Media Type */}
         <div className="space-y-2">
           <Label className="text-xs font-medium text-muted-foreground">
@@ -830,22 +1034,25 @@ export function DownloadPanel({
             </div>
           )
         )}
-        <Button
-          type="button"
-          size="lg"
-          className="h-12 w-full text-sm font-semibold"
-          onClick={handleDownload}
-          loading={isDownloading}
-        >
-          {!isDownloading && (
-            <Download className="mr-2 h-4 w-4" aria-hidden="true" />
-          )}
-          Download{" "}
-          {format === "video"
-            ? videoContainer.toUpperCase()
-            : audioFormat.toUpperCase()}
-          {trimEnabled ? " clip" : ""}
-        </Button>
+        {!isBackendOffline && (
+          <Button
+            type="button"
+            size="lg"
+            className="h-12 w-full text-sm font-semibold"
+            onClick={handleDownload}
+            loading={isDownloading}
+          >
+            {!isDownloading && (
+              <Download className="mr-2 h-4 w-4" aria-hidden="true" />
+            )}
+            Download{" "}
+            {format === "video"
+              ? videoContainer.toUpperCase()
+              : audioFormat.toUpperCase()}
+            {trimEnabled ? " clip" : ""}
+          </Button>
+        )}
+        {!isBackendOffline && directOutputsBlock}
       </div>
     </section>
   )

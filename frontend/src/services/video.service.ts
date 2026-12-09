@@ -118,6 +118,23 @@ export class VideoService {
     return `${API_BASE_URL}/api/video/thumbnail?${params.toString()}`;
   }
 
+  static getServerlessThumbnailUrl(videoId: string): string {
+    return `/api/serverless/thumbnail?v=${encodeURIComponent(videoId)}`;
+  }
+
+  static getServerlessDownloadUrl(
+    videoId: string,
+    itag: number | string,
+    name?: string,
+  ): string {
+    const params = new URLSearchParams({
+      v: videoId,
+      itag: String(itag),
+    });
+    if (name) params.set("name", name);
+    return `/api/serverless/download?${params.toString()}`;
+  }
+
   static getOptimizedThumbnail(
     videoId: string | undefined,
     size: "preview" | "thumb",
@@ -238,12 +255,31 @@ export class VideoService {
 
     const promise = (async (): Promise<VideoInfo> => {
       try {
-        const response = await fetch(
-          `${API_BASE_URL}/api/video/info?url=${encodeURIComponent(trimmed)}`,
-          { signal },
-        );
+        let shouldTryServerless = false;
+        let primaryError: Error | null = null;
 
-        if (!response.ok) {
+        try {
+          const response = await fetch(
+            `${API_BASE_URL}/api/video/info?url=${encodeURIComponent(trimmed)}`,
+            { signal },
+          );
+
+          if (response.ok) {
+            const data: VideoInfo = await response.json();
+            this.setCachedInfo(cacheKey, data);
+
+            if (typeof window !== "undefined" && (data.id || data.thumbnail)) {
+              const img = new window.Image();
+              img.src = this.getOptimizedThumbnail(
+                data.id,
+                "preview",
+                data.thumbnail,
+              );
+            }
+
+            return data;
+          }
+
           let message = "Failed to fetch video info";
           let retryAfter = Number(response.headers.get("Retry-After") || "0");
           try {
@@ -259,22 +295,46 @@ export class VideoService {
           if (response.status === 429) {
             throw new RateLimitError(message, Math.max(1, retryAfter || 30));
           }
-          throw new Error(message);
+          if (response.status >= 500) {
+            shouldTryServerless = true;
+            primaryError = new Error(message);
+          } else {
+            throw new Error(message);
+          }
+        } catch (err) {
+          if (err instanceof RateLimitError) throw err;
+          if (signal?.aborted) throw err;
+          // Network/offline error or 5xx: fall back to Cloudflare Pages serverless API
+          shouldTryServerless = true;
+          primaryError =
+            err instanceof Error
+              ? err
+              : new Error("Download server is temporarily unreachable.");
         }
 
-        const data: VideoInfo = await response.json();
-        this.setCachedInfo(cacheKey, data);
-
-        if (typeof window !== "undefined" && (data.id || data.thumbnail)) {
-          const img = new window.Image();
-          img.src = this.getOptimizedThumbnail(
-            data.id,
-            "preview",
-            data.thumbnail,
-          );
+        if (shouldTryServerless && typeof window !== "undefined") {
+          try {
+            const fallbackRes = await fetch(
+              `/api/serverless/info?url=${encodeURIComponent(trimmed)}`,
+              { signal },
+            );
+            if (fallbackRes.ok) {
+              const fallbackData: VideoInfo = await fallbackRes.json();
+              fallbackData.backendOffline = true;
+              this.setCachedInfo(cacheKey, fallbackData);
+              return fallbackData;
+            }
+          } catch {
+            // Serverless endpoint not available (e.g. local next dev without wrangler)
+          }
         }
 
-        return data;
+        throw (
+          primaryError ||
+          new Error(
+            "Download server is temporarily unreachable. Please try again in a moment.",
+          )
+        );
       } catch (error) {
         throw error instanceof Error
           ? error
