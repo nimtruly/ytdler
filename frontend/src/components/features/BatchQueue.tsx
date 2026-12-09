@@ -3,6 +3,7 @@
 import { useState } from "react"
 import {
   CheckCircle2,
+  ClipboardPaste,
   Download,
   ExternalLink,
   Loader2,
@@ -195,12 +196,33 @@ export function BatchQueue({
 
       <div className="surface-quiet space-y-4 rounded-xl p-5">
         <div className="space-y-2">
-          <Label
-            htmlFor="batch-urls-textarea"
-            className="text-xs font-medium text-muted-foreground"
-          >
-            YouTube URLs (one per line)
-          </Label>
+          <div className="flex items-center justify-between gap-2">
+            <Label
+              htmlFor="batch-urls-textarea"
+              className="text-xs font-medium text-muted-foreground"
+            >
+              YouTube URLs (one per line)
+            </Label>
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  const text = (await navigator.clipboard.readText()).trim()
+                  if (!text) {
+                    toast.error("Clipboard is empty")
+                    return
+                  }
+                  setRawUrls((prev) => (prev ? `${prev}\n${text}` : text))
+                } catch {
+                  toast.error("Clipboard blocked — paste with Ctrl+V")
+                }
+              }}
+              className="inline-flex items-center gap-1 rounded-md bg-background px-2 py-1 text-xs font-medium text-foreground transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <ClipboardPaste className="h-3 w-3 text-muted-foreground" aria-hidden="true" />
+              Paste
+            </button>
+          </div>
           <textarea
             id="batch-urls-textarea"
             rows={4}
