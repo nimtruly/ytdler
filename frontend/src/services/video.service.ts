@@ -16,7 +16,7 @@ const ALLOWED_YOUTUBE_HOSTS = new Set([
   "www.youtu.be",
 ]);
 
-const CLIENT_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
+const CLIENT_CACHE_TTL_MS = 5 * 60 * 1000;
 const CLIENT_CACHE_MAX_ENTRIES = 50;
 
 interface CacheEntry<T> {
@@ -82,8 +82,38 @@ export class VideoService {
     if (request.formatId) params.set("formatId", request.formatId);
     if (request.format) params.set("format", request.format);
     if (request.quality) params.set("quality", request.quality);
+    if (request.container) params.set("container", request.container);
+    if (request.audioFormat) params.set("audioFormat", request.audioFormat);
+    if (request.startTime) params.set("startTime", request.startTime);
+    if (request.endTime) params.set("endTime", request.endTime);
+    if (request.subLang) params.set("subLang", request.subLang);
+    if (request.embedSubs) params.set("embedSubs", "true");
     if (request.suffix) params.set("suffix", request.suffix);
     return `${API_BASE_URL}/api/video/download?${params.toString()}`;
+  }
+
+  static getSubtitlesUrl(
+    url: string,
+    lang: string,
+    format: "srt" | "vtt" = "srt",
+  ): string {
+    const params = new URLSearchParams({ url, lang, format });
+    return `${API_BASE_URL}/api/video/subtitles?${params.toString()}`;
+  }
+
+  static getThumbnailDownloadUrl(url: string): string {
+    const params = new URLSearchParams({ url });
+    return `${API_BASE_URL}/api/video/thumbnail?${params.toString()}`;
+  }
+
+  static triggerBrowserDownload(downloadUrl: string): void {
+    const iframe = document.createElement("iframe");
+    iframe.style.display = "none";
+    iframe.src = downloadUrl;
+    document.body.appendChild(iframe);
+    setTimeout(() => {
+      iframe.remove();
+    }, 5 * 60 * 1000);
   }
 
   static prefetchVideoInfo(url: string): void {
@@ -92,9 +122,7 @@ export class VideoService {
     const cacheKey = this.getCacheKey(trimmed);
     if (this.getCachedInfo(cacheKey) || inflightInfo.has(cacheKey)) return;
 
-    void this.getVideoInfo(trimmed).catch(() => {
-      // Ignore silent background prefetch errors
-    });
+    void this.getVideoInfo(trimmed).catch(() => {});
   }
 
   static async getVideoInfo(
@@ -123,7 +151,7 @@ export class VideoService {
             const error: ErrorResponse = await response.json();
             message = error.error || error.details || message;
           } catch {
-            // Response body was not JSON
+            // Non-JSON response
           }
           throw new Error(message);
         }
@@ -131,7 +159,6 @@ export class VideoService {
         const data: VideoInfo = await response.json();
         this.setCachedInfo(cacheKey, data);
 
-        // Preload thumbnail image in browser cache immediately
         if (typeof window !== "undefined" && data.thumbnail) {
           const img = new window.Image();
           img.src = data.thumbnail;
@@ -149,82 +176,6 @@ export class VideoService {
 
     inflightInfo.set(cacheKey, promise);
     return promise;
-  }
-
-  static async downloadVideo(
-    request: DownloadRequest,
-  ): Promise<{ message: string }> {
-    try {
-      const response = await fetch(`${API_BASE_URL}/api/video/download`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(request),
-      });
-
-      const contentType = response.headers.get("Content-Type") || "";
-
-      if (!response.ok) {
-        if (contentType.includes("application/json")) {
-          const error: ErrorResponse = await response.json();
-          throw new Error(
-            error.error || error.details || "Failed to download video",
-          );
-        }
-        throw new Error(`Download failed with status: ${response.status}`);
-      }
-
-      if (contentType.includes("application/json")) {
-        const data = await response.json();
-        if (data.error) {
-          throw new Error(data.error);
-        }
-        return { message: data.message || "Download completed" };
-      }
-
-      const contentDisposition = response.headers.get("Content-Disposition");
-      let filename = "video.mp4";
-
-      if (contentDisposition) {
-        const utf8Match = contentDisposition.match(
-          /filename\*=UTF-8''([^;\n]+)/i,
-        );
-        const asciiMatch = contentDisposition.match(
-          /filename=["']?([^"';\n]+)["']?/i,
-        );
-        if (utf8Match?.[1]) {
-          filename = decodeURIComponent(utf8Match[1]);
-        } else if (asciiMatch?.[1]) {
-          filename = decodeURIComponent(asciiMatch[1]);
-        }
-      }
-
-      const blob = await response.blob();
-      if (blob.size === 0) {
-        throw new Error("Downloaded file is empty");
-      }
-
-      const objectUrl = window.URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.style.display = "none";
-      a.href = objectUrl;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-
-      setTimeout(() => {
-        window.URL.revokeObjectURL(objectUrl);
-        a.remove();
-      }, 100);
-
-      return { message: "Download completed successfully" };
-    } catch (error) {
-      console.error("Download error:", error);
-      throw error instanceof Error
-        ? error
-        : new Error("Failed to download video");
-    }
   }
 
   static validateUrl(url: string): boolean {

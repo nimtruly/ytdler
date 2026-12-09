@@ -1,3 +1,9 @@
+export interface SubtitleTrack {
+  lang: string;
+  name: string;
+  isAuto: boolean;
+}
+
 export interface VideoInfo {
   id: string;
   title: string;
@@ -8,12 +14,14 @@ export interface VideoInfo {
   viewCount?: number;
   uploadDate?: string;
   formats: VideoFormat[];
+  subtitles?: SubtitleTrack[];
 }
 
 export interface VideoFormat {
   formatId: string;
   ext: string;
   resolution: string;
+  fps?: number;
   filesize?: number;
   formatNote?: string;
   vcodec?: string;
@@ -25,7 +33,27 @@ export interface DownloadRequest {
   formatId?: string;
   format?: string;
   quality?: string;
+  container?: string;
+  audioFormat?: string;
+  startTime?: string;
+  endTime?: string;
+  subLang?: string;
+  embedSubs?: boolean;
   suffix?: string;
+}
+
+export interface HistoryItem {
+  id: string;
+  videoId: string;
+  url: string;
+  title: string;
+  author: string;
+  thumbnail: string;
+  duration: number;
+  format: string;
+  quality: string;
+  container?: string;
+  timestamp: number;
 }
 
 export interface ErrorResponse {

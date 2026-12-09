@@ -2,9 +2,10 @@
 
 import { useMemo, useState } from "react"
 import { motion } from "framer-motion"
-import { Download, FileAudio, FileVideo } from "lucide-react"
+import { Download, FileAudio, FileVideo, Scissors, Subtitles } from "lucide-react"
+import { toast } from "react-hot-toast"
+import { VideoService } from "@/services/video.service"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import {
   Select,
   SelectContent,
@@ -13,11 +14,12 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Label } from "@/components/ui/label"
-import type { VideoInfo } from "@/types/video.types"
+import type { DownloadRequest, VideoInfo } from "@/types/video.types"
 
 interface DownloadPanelProps {
+  videoUrl: string
   videoData?: VideoInfo | null
-  onDownload: (format: string, quality: string, suffix?: string) => void
+  onDownload: (request: DownloadRequest) => void
   isDownloading: boolean
 }
 
@@ -26,13 +28,16 @@ const STANDARD_QUALITIES = [
   { label: "8K Ultra HD (4320p)", value: "4320p", height: 4320 },
   { label: "4K Ultra HD (2160p)", value: "2160p", height: 2160 },
   { label: "2K Quad HD (1440p)", value: "1440p", height: 1440 },
-  { label: "1080p (Full HD)", value: "1080p", height: 1080 },
-  { label: "720p (HD)", value: "720p", height: 720 },
-  { label: "480p (SD)", value: "480p", height: 480 },
-  { label: "360p (SD)", value: "360p", height: 360 },
-  { label: "240p (SD)", value: "240p", height: 240 },
-  { label: "144p (SD)", value: "144p", height: 144 },
+  { label: "1080p Full HD", value: "1080p", height: 1080 },
+  { label: "720p HD", value: "720p", height: 720 },
+  { label: "480p SD", value: "480p", height: 480 },
+  { label: "360p SD", value: "360p", height: 360 },
+  { label: "240p SD", value: "240p", height: 240 },
+  { label: "144p SD", value: "144p", height: 144 },
 ]
+
+const VIDEO_CONTAINERS = ["mp4", "mkv", "webm"] as const
+const AUDIO_FORMATS = ["mp3", "m4a", "opus", "wav"] as const
 
 function getHeight(res: string): number {
   const match = res.match(/(\d+)x(\d+)/)
@@ -42,13 +47,12 @@ function getHeight(res: string): number {
 }
 
 function getResolutionLabel(h: number): string {
-  if (h >= 8640) return `${h}p / 16K Ultra HD`
-  if (h >= 4320) return `${h}p / 8K Ultra HD`
-  if (h >= 2160) return `${h}p / 4K Ultra HD`
-  if (h >= 1440) return `${h}p / 2K Quad HD`
-  if (h >= 1080) return `${h}p / Full HD`
-  if (h >= 720) return `${h}p / HD`
-  if (h >= 360) return `${h}p / SD`
+  if (h >= 8640) return `${h}p / 16K`
+  if (h >= 4320) return `${h}p / 8K`
+  if (h >= 2160) return `${h}p / 4K`
+  if (h >= 1440) return `${h}p / 2K`
+  if (h >= 1080) return `${h}p Full HD`
+  if (h >= 720) return `${h}p HD`
   return `${h}p`
 }
 
@@ -60,27 +64,129 @@ function getShortHeightSuffix(h: number): string {
   return `(${h}p)`
 }
 
+function formatBytes(bytes?: number): string | null {
+  if (!bytes || !Number.isFinite(bytes) || bytes <= 0) return null
+  if (bytes >= 1024 * 1024 * 1024) {
+    return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`
+  }
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
+
+function formatSecondsToStamp(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds <= 0) return "00:00"
+  const s = Math.floor(seconds)
+  const hrs = Math.floor(s / 3600)
+  const mins = Math.floor((s % 3600) / 60)
+  const secs = s % 60
+  const pad = (n: number) => n.toString().padStart(2, "0")
+  return hrs > 0
+    ? `${pad(hrs)}:${pad(mins)}:${pad(secs)}`
+    : `${pad(mins)}:${pad(secs)}`
+}
+
+function parseStampToSeconds(stamp: string): number | null {
+  const trimmed = stamp.trim()
+  if (!trimmed) return null
+  if (/^\d+$/.test(trimmed)) return parseInt(trimmed, 10)
+  const parts = trimmed.split(":")
+  if (parts.length < 2 || parts.length > 3) return null
+  if (!parts.every((p) => /^\d+$/.test(p))) return null
+  const nums = parts.map((p) => parseInt(p, 10))
+  if (parts.length === 2) {
+    const [m, s] = nums
+    return s < 60 ? m * 60 + s : null
+  }
+  const [h, m, s] = nums
+  return m < 60 && s < 60 ? h * 3600 + m * 60 + s : null
+}
+
 export function DownloadPanel({
+  videoUrl,
   videoData,
   onDownload,
   isDownloading,
 }: DownloadPanelProps) {
   const [format, setFormat] = useState<"video" | "audio">("video")
   const [quality, setQuality] = useState("best")
+  const [videoContainer, setVideoContainer] = useState<string>("mp4")
+  const [audioFormat, setAudioFormat] = useState<string>("mp3")
+  const [trimEnabled, setTrimEnabled] = useState(false)
+  const [startTime, setStartTime] = useState("00:00")
+  const [endTime, setEndTime] = useState(() =>
+    videoData?.duration ? formatSecondsToStamp(videoData.duration) : "",
+  )
+  const [trimError, setTrimError] = useState<string | null>(null)
+  const subtitles = videoData?.subtitles || []
+  const [subLang, setSubLang] = useState<string>(
+    () => subtitles.find((s) => s.lang.startsWith("en"))?.lang || subtitles[0]?.lang || "",
+  )
+  const [embedSubs, setEmbedSubs] = useState(false)
 
-  const { maxHeight, availableQualities } = useMemo(() => {
-    const heights =
-      videoData?.formats
-        ?.filter((f) => f.vcodec && f.vcodec !== "none")
-        ?.map((f) => getHeight(f.resolution || "")) || []
-    const max = heights.length > 0 ? Math.max(...heights) : 1080
-    return {
-      maxHeight: max,
-      availableQualities: STANDARD_QUALITIES.filter((q) => q.height <= max),
+  const { maxHeight, availableQualities, sizeByHeight, bestAudioSize } =
+    useMemo(() => {
+      const formats = videoData?.formats || []
+      const videoFormats = formats.filter(
+        (f) => f.vcodec && f.vcodec !== "none",
+      )
+      const audioFormats = formats.filter(
+        (f) => (!f.vcodec || f.vcodec === "none") && f.acodec && f.acodec !== "none",
+      )
+
+      const bestAudio = audioFormats.reduce(
+        (acc, f) => Math.max(acc, f.filesize || 0),
+        0,
+      )
+
+      const map = new Map<number, number>()
+      let max = 0
+      for (const f of videoFormats) {
+        const h = getHeight(f.resolution || "")
+        if (h > max) max = h
+        if (h > 0 && f.filesize) {
+          const prev = map.get(h) || 0
+          if (f.filesize > prev) map.set(h, f.filesize)
+        }
+      }
+
+      const resolvedMax = max > 0 ? max : 1080
+      return {
+        maxHeight: resolvedMax,
+        availableQualities: STANDARD_QUALITIES.filter(
+          (q) => q.height <= resolvedMax,
+        ),
+        sizeByHeight: map,
+        bestAudioSize: bestAudio,
+      }
+    }, [videoData?.formats])
+
+  const estimatedSize = useMemo(() => {
+    if (format === "audio") {
+      return formatBytes(bestAudioSize || undefined)
     }
-  }, [videoData?.formats])
+    const targetHeight =
+      quality === "best" || quality === "highest"
+        ? maxHeight
+        : parseInt(quality, 10)
+    const videoBytes = sizeByHeight.get(targetHeight)
+    if (!videoBytes) return null
+    return formatBytes(videoBytes + bestAudioSize)
+  }, [format, quality, maxHeight, sizeByHeight, bestAudioSize])
 
   const handleDownload = () => {
+    setTrimError(null)
+    if (trimEnabled) {
+      const startSec = parseStampToSeconds(startTime)
+      const endSec = parseStampToSeconds(endTime)
+      if (startSec === null || endSec === null) {
+        setTrimError("Use MM:SS or HH:MM:SS format for clip start and end.")
+        return
+      }
+      if (endSec <= startSec) {
+        setTrimError("Clip end time must be after start time.")
+        return
+      }
+    }
+
     let suffix: string
     if (format === "audio") {
       suffix = `(${quality || "320kbps"})`
@@ -89,128 +195,340 @@ export function DownloadPanel({
     } else {
       suffix = `(${quality})`
     }
-    onDownload(format, quality, suffix)
+
+    onDownload({
+      url: videoUrl,
+      format,
+      quality,
+      container: format === "video" ? videoContainer : undefined,
+      audioFormat: format === "audio" ? audioFormat : undefined,
+      startTime: trimEnabled ? startTime.trim() : undefined,
+      endTime: trimEnabled ? endTime.trim() : undefined,
+      subLang: format === "video" && embedSubs && subLang ? subLang : undefined,
+      embedSubs: format === "video" && embedSubs && Boolean(subLang),
+      suffix,
+    })
+  }
+
+  const handleSubtitleDownload = (subFmt: "srt" | "vtt") => {
+    if (!subLang) return
+    const url = VideoService.getSubtitlesUrl(videoUrl, subLang, subFmt)
+    VideoService.triggerBrowserDownload(url)
+    toast.success(`Downloading ${subLang.toUpperCase()} subtitles (.${subFmt})...`)
   }
 
   return (
-    <motion.div
-      initial={{ opacity: 0, x: 12 }}
-      animate={{ opacity: 1, x: 0 }}
-      transition={{ duration: 0.22, delay: 0.05 }}
-      className="h-full"
+    <motion.section
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.2, delay: 0.04 }}
+      aria-labelledby="download-options-heading"
+      className="surface-elevated flex h-full flex-col rounded-2xl p-5 sm:p-6"
     >
-      <Card className="h-full border-0 bg-white/85 shadow-2xl backdrop-blur-xl">
-        <CardHeader className="pb-4">
-          <CardTitle className="text-2xl font-bold">Download Options</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-8">
-          <div className="space-y-4">
-            <Label className="text-base font-semibold text-gray-700">
-              Format
-            </Label>
-            <div className="grid grid-cols-2 gap-4" role="radiogroup" aria-label="Download format">
-              <button
-                type="button"
-                role="radio"
-                aria-checked={format === "video"}
-                onClick={() => {
-                  setFormat("video")
-                  setQuality("best")
-                }}
-                className={`cursor-pointer rounded-2xl border-2 p-4 text-left transition-all hover:scale-[1.02] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
-                  format === "video"
-                    ? "border-emerald-500 bg-emerald-50/50 ring-2 ring-emerald-500/20"
-                    : "border-gray-100 bg-white hover:border-emerald-200"
-                }`}
-              >
-                <div className="flex items-center gap-3">
-                  <div
-                    className={`rounded-full p-2 ${format === "video" ? "bg-emerald-100 text-emerald-600" : "bg-gray-100 text-gray-500"}`}
-                  >
-                    <FileVideo className="h-5 w-5" />
-                  </div>
-                  <span
-                    className={`font-semibold ${format === "video" ? "text-emerald-900" : "text-gray-600"}`}
-                  >
-                    Video
-                  </span>
-                </div>
-              </button>
+      <div className="flex items-center justify-between border-b border-border pb-4">
+        <h2
+          id="download-options-heading"
+          className="text-lg font-bold tracking-[-0.01em] text-foreground"
+        >
+          Export Settings
+        </h2>
+        {estimatedSize && (
+          <span className="rounded-md bg-secondary px-2.5 py-1 text-xs font-semibold tabular-nums text-foreground">
+            ~{estimatedSize}
+          </span>
+        )}
+      </div>
 
-              <button
-                type="button"
-                role="radio"
-                aria-checked={format === "audio"}
-                onClick={() => {
-                  setFormat("audio")
-                  setQuality("320kbps")
-                }}
-                className={`cursor-pointer rounded-2xl border-2 p-4 text-left transition-all hover:scale-[1.02] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
-                  format === "audio"
-                    ? "border-emerald-500 bg-emerald-50/50 ring-2 ring-emerald-500/20"
-                    : "border-gray-100 bg-white hover:border-emerald-200"
-                }`}
-              >
-                <div className="flex items-center gap-3">
-                  <div
-                    className={`rounded-full p-2 ${format === "audio" ? "bg-emerald-100 text-emerald-600" : "bg-gray-100 text-gray-500"}`}
-                  >
-                    <FileAudio className="h-5 w-5" />
-                  </div>
-                  <span
-                    className={`font-semibold ${format === "audio" ? "text-emerald-900" : "text-gray-600"}`}
-                  >
-                    Audio
-                  </span>
-                </div>
-              </button>
-            </div>
+      <div className="mt-5 flex-1 space-y-5">
+        {/* Format Toggle */}
+        <div className="space-y-2">
+          <Label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+            Media Type
+          </Label>
+          <div
+            className="grid grid-cols-2 gap-3"
+            role="radiogroup"
+            aria-label="Download media type"
+          >
+            <button
+              type="button"
+              role="radio"
+              aria-checked={format === "video"}
+              onClick={() => {
+                setFormat("video")
+                setQuality("best")
+              }}
+              className={`flex min-h-[48px] items-center gap-3 rounded-xl border px-4 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                format === "video"
+                  ? "border-primary bg-accent text-accent-foreground"
+                  : "border-border bg-background text-muted-foreground hover:border-foreground/30 hover:text-foreground"
+              }`}
+            >
+              <FileVideo className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span className="text-sm font-semibold">Video</span>
+            </button>
+
+            <button
+              type="button"
+              role="radio"
+              aria-checked={format === "audio"}
+              onClick={() => {
+                setFormat("audio")
+                setQuality("320kbps")
+              }}
+              className={`flex min-h-[48px] items-center gap-3 rounded-xl border px-4 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                format === "audio"
+                  ? "border-primary bg-accent text-accent-foreground"
+                  : "border-border bg-background text-muted-foreground hover:border-foreground/30 hover:text-foreground"
+              }`}
+            >
+              <FileAudio className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span className="text-sm font-semibold">Audio Only</span>
+            </button>
           </div>
+        </div>
 
-          <div className="space-y-4">
-            <Label className="text-base font-semibold text-gray-700">
-              Quality
-            </Label>
-            <Select value={quality} onValueChange={setQuality}>
-              <SelectTrigger className="h-16 text-lg">
-                <SelectValue placeholder="Select quality" />
-              </SelectTrigger>
-              <SelectContent>
-                {format === "video" ? (
-                  <>
-                    <SelectItem value="best">Best Available (Auto)</SelectItem>
-                    <SelectItem value="highest">
-                      Highest Quality ({getResolutionLabel(maxHeight)})
-                    </SelectItem>
-                    {availableQualities.map((q) => (
+        {/* Quality Select */}
+        <div className="space-y-2">
+          <Label
+            htmlFor="quality-select"
+            className="text-xs font-semibold uppercase tracking-wider text-muted-foreground"
+          >
+            Quality
+          </Label>
+          <Select value={quality} onValueChange={setQuality}>
+            <SelectTrigger id="quality-select" className="h-11 text-sm">
+              <SelectValue placeholder="Select quality" />
+            </SelectTrigger>
+            <SelectContent>
+              {format === "video" ? (
+                <>
+                  <SelectItem value="best">
+                    Best Available ({getResolutionLabel(maxHeight)})
+                  </SelectItem>
+                  {availableQualities.map((q) => {
+                    const est = sizeByHeight.get(q.height)
+                    const estText = est
+                      ? ` · ~${formatBytes(est + bestAudioSize)}`
+                      : ""
+                    return (
                       <SelectItem key={q.value} value={q.value}>
                         {q.label}
+                        {estText}
                       </SelectItem>
-                    ))}
-                  </>
-                ) : (
-                  <>
-                    <SelectItem value="320kbps">
-                      320kbps (High Quality)
-                    </SelectItem>
-                    <SelectItem value="128kbps">128kbps (Standard)</SelectItem>
-                  </>
-                )}
-              </SelectContent>
-            </Select>
+                    )
+                  })}
+                </>
+              ) : (
+                <>
+                  <SelectItem value="320kbps">320 kbps (High Quality)</SelectItem>
+                  <SelectItem value="128kbps">128 kbps (Standard)</SelectItem>
+                </>
+              )}
+            </SelectContent>
+          </Select>
+        </div>
+
+        {/* Container / Audio Format */}
+        <div className="space-y-2">
+          <Label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+            {format === "video" ? "Container" : "Audio Format"}
+          </Label>
+          <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Output container">
+            {(format === "video" ? VIDEO_CONTAINERS : AUDIO_FORMATS).map(
+              (ext) => {
+                const active =
+                  format === "video"
+                    ? videoContainer === ext
+                    : audioFormat === ext
+                return (
+                  <button
+                    key={ext}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    onClick={() =>
+                      format === "video"
+                        ? setVideoContainer(ext)
+                        : setAudioFormat(ext)
+                    }
+                    className={`min-h-[36px] rounded-lg border px-3.5 text-xs font-semibold uppercase tracking-wide transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                      active
+                        ? "border-primary bg-primary text-primary-foreground"
+                        : "border-border bg-background text-muted-foreground hover:border-foreground/30 hover:text-foreground"
+                    }`}
+                  >
+                    .{ext}
+                  </button>
+                )
+              },
+            )}
+          </div>
+        </div>
+        {/* Clip Trimmer */}
+        <div className="rounded-xl border border-border bg-secondary/35 p-3.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Scissors className="h-4 w-4 text-primary" aria-hidden="true" />
+              <span className="text-sm font-semibold text-foreground">
+                Trim Clip Range
+              </span>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={trimEnabled}
+              onClick={() => {
+                setTrimEnabled((v) => !v)
+                setTrimError(null)
+              }}
+              className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                trimEnabled ? "bg-primary" : "bg-input"
+              }`}
+            >
+              <span className="sr-only">Enable clip trimming</span>
+              <span
+                className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                  trimEnabled ? "translate-x-6" : "translate-x-1"
+                }`}
+              />
+            </button>
           </div>
 
-          <Button
-            size="lg"
-            className="h-16 w-full text-xl shadow-xl shadow-emerald-200"
-            onClick={handleDownload}
-            loading={isDownloading}
-          >
-            {!isDownloading && <Download className="mr-2 h-6 w-6" />}
-            Download {format === "video" ? "Video" : "Audio"}
-          </Button>
-        </CardContent>
-      </Card>
-    </motion.div>
+          {trimEnabled && (
+            <div className="mt-3 space-y-2.5">
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <Label
+                    htmlFor="clip-start-time"
+                    className="text-xs font-medium text-muted-foreground"
+                  >
+                    Start (MM:SS)
+                  </Label>
+                  <input
+                    id="clip-start-time"
+                    type="text"
+                    value={startTime}
+                    onChange={(e) => {
+                      setStartTime(e.target.value)
+                      setTrimError(null)
+                    }}
+                    placeholder="00:00"
+                    className="h-9 w-full rounded-lg border border-input bg-background px-3 text-sm tabular-nums text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label
+                    htmlFor="clip-end-time"
+                    className="text-xs font-medium text-muted-foreground"
+                  >
+                    End (MM:SS)
+                  </Label>
+                  <input
+                    id="clip-end-time"
+                    type="text"
+                    value={endTime}
+                    onChange={(e) => {
+                      setEndTime(e.target.value)
+                      setTrimError(null)
+                    }}
+                    placeholder={
+                      videoData?.duration
+                        ? formatSecondsToStamp(videoData.duration)
+                        : "01:30"
+                    }
+                    className="h-9 w-full rounded-lg border border-input bg-background px-3 text-sm tabular-nums text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  />
+                </div>
+              </div>
+              {trimError && (
+                <p role="alert" className="text-xs font-medium text-destructive">
+                  {trimError}
+                </p>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Subtitles / Captions */}
+        {subtitles.length > 0 && (
+          <div className="space-y-3 rounded-xl border border-border bg-secondary/35 p-3.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Subtitles className="h-4 w-4 text-primary" aria-hidden="true" />
+                <span className="text-sm font-semibold text-foreground">
+                  Subtitles &amp; Captions
+                </span>
+              </div>
+              {format === "video" && (
+                <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-muted-foreground">
+                  <input
+                    type="checkbox"
+                    checked={embedSubs}
+                    onChange={(e) => setEmbedSubs(e.target.checked)}
+                    className="h-4 w-4 rounded border-input accent-emerald-600"
+                  />
+                  Embed in video
+                </label>
+              )}
+            </div>
+
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+              <Select value={subLang} onValueChange={setSubLang}>
+                <SelectTrigger className="h-9 flex-1 text-xs" aria-label="Subtitle language">
+                  <SelectValue placeholder="Choose language" />
+                </SelectTrigger>
+                <SelectContent>
+                  {subtitles.map((track) => (
+                    <SelectItem key={track.lang} value={track.lang}>
+                      {track.name} ({track.lang})
+                      {track.isAuto ? " · Auto" : ""}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+
+              <div className="flex items-center gap-1.5">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => handleSubtitleDownload("srt")}
+                  disabled={!subLang}
+                  className="h-9 px-3 text-xs font-semibold"
+                >
+                  .SRT
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => handleSubtitleDownload("vtt")}
+                  disabled={!subLang}
+                  className="h-9 px-3 text-xs font-semibold"
+                >
+                  .VTT
+                </Button>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      <div className="mt-6 border-t border-border pt-5">
+        <Button
+          type="button"
+          size="lg"
+          className="h-12 w-full text-base font-semibold"
+          onClick={handleDownload}
+          loading={isDownloading}
+        >
+          {!isDownloading && (
+            <Download className="mr-2 h-4 w-4" aria-hidden="true" />
+          )}
+          Download {format === "video" ? videoContainer.toUpperCase() : audioFormat.toUpperCase()}
+        </Button>
+      </div>
+    </motion.section>
   )
 }
