@@ -19,6 +19,8 @@ const MIME_TYPES: Record<string, string> = {
   ".ogg": "audio/ogg",
   ".opus": "audio/opus",
   ".wav": "audio/wav",
+  ".srt": "application/x-subrip; charset=utf-8",
+  ".vtt": "text/vtt; charset=utf-8",
 };
 
 function buildContentDisposition(filename: string): string {
@@ -37,6 +39,65 @@ export class VideoController {
 
   constructor() {
     this.youtubeService = new YouTubeService();
+  }
+
+  private async streamAndCleanupFile(
+    res: Response,
+    filePath: string,
+    filename: string,
+  ): Promise<void> {
+    let cleanedUp = false;
+    const cleanupFile = () => {
+      if (cleanedUp) return;
+      cleanedUp = true;
+      fs.unlink(filePath, (err) => {
+        if (err && err.code !== "ENOENT") {
+          console.error("Error deleting temporary file:", err);
+        }
+      });
+    };
+
+    const stat = await fsp.stat(filePath).catch(() => null);
+    if (!stat || !stat.isFile()) {
+      cleanupFile();
+      throw new Error("File was downloaded but no longer exists");
+    }
+
+    const ext = path.extname(filename).toLowerCase();
+    const contentType = MIME_TYPES[ext] || "application/octet-stream";
+
+    res.setHeader("Content-Disposition", buildContentDisposition(filename));
+    res.setHeader("Content-Type", contentType);
+    res.setHeader("Content-Length", stat.size);
+    res.setHeader("X-Content-Type-Options", "nosniff");
+
+    const fileStream = fs.createReadStream(filePath, {
+      highWaterMark: STREAM_HIGH_WATER_MARK,
+    });
+
+    res.on("close", () => {
+      if (!fileStream.destroyed) {
+        fileStream.destroy();
+      }
+      cleanupFile();
+    });
+
+    fileStream.on("close", cleanupFile);
+
+    fileStream.on("error", (err) => {
+      console.error("Error streaming file:", err);
+      cleanupFile();
+      if (!res.headersSent) {
+        res.status(500).json({
+          error: "Failed to stream file",
+          details: err.message,
+        } as ErrorResponse);
+      } else {
+        res.end();
+      }
+    });
+
+    fileStream.pipe(res);
   }
 
   getVideoInfo = async (req: Request, res: Response): Promise<void> => {
@@ -88,20 +149,6 @@ export class VideoController {
   };
 
   downloadVideo = async (req: Request, res: Response): Promise<void> => {
-    let filePathToCleanup: string | null = null;
-    let cleanedUp = false;
-
-    const cleanupFile = () => {
-      if (cleanedUp || !filePathToCleanup) return;
-      cleanedUp = true;
-      const target = filePathToCleanup;
-      fs.unlink(target, (err) => {
-        if (err && err.code !== "ENOENT") {
-          console.error("Error deleting temporary file:", err);
-        }
-      });
-    };
-
     try {
       const url = (req.body?.url || req.query.url) as string | undefined;
       const formatId = (req.body?.formatId || req.query.formatId) as
@@ -113,6 +160,23 @@ export class VideoController {
       const quality = (req.body?.quality || req.query.quality) as
         | string
         | undefined;
+      const container = (req.body?.container || req.query.container) as
+        | string
+        | undefined;
+      const audioFormat = (req.body?.audioFormat || req.query.audioFormat) as
+        | string
+        | undefined;
+      const startTime = (req.body?.startTime || req.query.startTime) as
+        | string
+        | undefined;
+      const endTime = (req.body?.endTime || req.query.endTime) as
+        | string
+        | undefined;
+      const subLang = (req.body?.subLang || req.query.subLang) as
+        | string
+        | undefined;
+      const embedSubsRaw = req.body?.embedSubs ?? req.query.embedSubs;
+      const embedSubs = embedSubsRaw === true || embedSubsRaw === "true";
       const suffix = (req.body?.suffix || req.query.suffix) as
         | string
         | undefined;
@@ -134,56 +198,105 @@ export class VideoController {
       console.log("Download request for URL:", url);
       const { filePath, filename } = await this.youtubeService.downloadVideo(
         url,
-        { formatId, format, quality, suffix },
+        {
+          formatId,
+          format,
+          quality,
+          container,
+          audioFormat,
+          startTime,
+          endTime,
+          subLang,
+          embedSubs,
+          suffix,
+        },
       );
-      filePathToCleanup = filePath;
 
-      const stat = await fsp.stat(filePath).catch(() => null);
-      if (!stat || !stat.isFile()) {
-        throw new Error("File was downloaded but no longer exists");
-      }
-
-      const ext = path.extname(filename).toLowerCase();
-      const contentType = MIME_TYPES[ext] || "application/octet-stream";
-
-      res.setHeader("Content-Disposition", buildContentDisposition(filename));
-      res.setHeader("Content-Type", contentType);
-      res.setHeader("Content-Length", stat.size);
-      res.setHeader("X-Content-Type-Options", "nosniff");
-
-      const fileStream = fs.createReadStream(filePath, {
-        highWaterMark: STREAM_HIGH_WATER_MARK,
-      });
-
-      res.on("close", () => {
-        if (!fileStream.destroyed) {
-          fileStream.destroy();
-        }
-        cleanupFile();
-      });
-
-      fileStream.on("close", cleanupFile);
-
-      fileStream.on("error", (err) => {
-        console.error("Error streaming file:", err);
-        cleanupFile();
-        if (!res.headersSent) {
-          res.status(500).json({
-            error: "Failed to stream video file",
-            details: err.message,
-          } as ErrorResponse);
-        } else {
-          res.end();
-        }
-      });
-
-      fileStream.pipe(res);
+      await this.streamAndCleanupFile(res, filePath, filename);
     } catch (error) {
-      cleanupFile();
       console.error("Error downloading video:", error);
       if (!res.headersSent) {
         res.status(500).json({
           error: "Failed to download video",
+          details: error instanceof Error ? error.message : "Unknown error",
+        } as ErrorResponse);
+      }
+    }
+  };
+
+  downloadSubtitles = async (req: Request, res: Response): Promise<void> => {
+    try {
+      const url = req.query.url as string | undefined;
+      const lang = (req.query.lang as string | undefined) || "en";
+      const subFormat = (req.query.format as string | undefined) || "srt";
+
+      if (!url || !this.youtubeService.validateUrl(url)) {
+        res.status(400).json({ error: "Invalid YouTube URL" } as ErrorResponse);
+        return;
+      }
+
+      const { filePath, filename } =
+        await this.youtubeService.downloadSubtitles(url, lang, subFormat);
+      await this.streamAndCleanupFile(res, filePath, filename);
+    } catch (error) {
+      console.error("Error downloading subtitles:", error);
+      if (!res.headersSent) {
+        res.status(500).json({
+          error: "Failed to download subtitles",
+          details: error instanceof Error ? error.message : "Unknown error",
+        } as ErrorResponse);
+      }
+    }
+  };
+
+  downloadThumbnail = async (req: Request, res: Response): Promise<void> => {
+    try {
+      const url = req.query.url as string | undefined;
+      if (!url || !this.youtubeService.validateUrl(url)) {
+        res.status(400).json({ error: "Invalid YouTube URL" } as ErrorResponse);
+        return;
+      }
+
+      const videoId = this.youtubeService.extractVideoId(url);
+      if (!videoId) {
+        res
+          .status(400)
+          .json({ error: "Could not extract YouTube video ID" } as ErrorResponse);
+        return;
+      }
+
+      const candidates = [
+        `https://i.ytimg.com/vi/${videoId}/maxresdefault.jpg`,
+        `https://i.ytimg.com/vi/${videoId}/sddefault.jpg`,
+        `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+      ];
+
+      let imgResponse: globalThis.Response | null = null;
+      for (const candidate of candidates) {
+        const resp = await fetch(candidate);
+        if (resp.ok) {
+          imgResponse = resp;
+          break;
+        }
+      }
+
+      if (!imgResponse) {
+        res.status(404).json({ error: "Thumbnail not found" } as ErrorResponse);
+        return;
+      }
+
+      const buffer = Buffer.from(await imgResponse.arrayBuffer());
+      const filename = `youtube-${videoId}-thumbnail.jpg`;
+      res.setHeader("Content-Disposition", buildContentDisposition(filename));
+      res.setHeader("Content-Type", "image/jpeg");
+      res.setHeader("Content-Length", buffer.byteLength);
+      res.setHeader("Cache-Control", "public, max-age=86400");
+      res.end(buffer);
+    } catch (error) {
+      console.error("Error downloading thumbnail:", error);
+      if (!res.headersSent) {
+        res.status(500).json({
+          error: "Failed to download thumbnail",
           details: error instanceof Error ? error.message : "Unknown error",
         } as ErrorResponse);
       }
