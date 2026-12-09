@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
-import { Inter } from "next/font/google"; // Using Inter as requested/implied by "clean sans-serif"
+import { Inter } from "next/font/google";
 import "./globals.css";
 import { Toaster } from "react-hot-toast";
 
-const inter = Inter({ subsets: ["latin"] });
+const inter = Inter({ subsets: ["latin"], display: "swap" });
 
 export const metadata: Metadata = {
   title: "YTDLer - Premium YouTube Downloader",
@@ -17,15 +17,22 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
+      <head>
+        <link rel="preconnect" href="https://i.ytimg.com" />
+        <link rel="dns-prefetch" href="https://i.ytimg.com" />
+      </head>
       <body className={inter.className}>
         {children}
-        <Toaster position="top-center" toastOptions={{
-          style: {
-            background: '#333',
-            color: '#fff',
-            borderRadius: '10px',
-          }
-        }} />
+        <Toaster
+          position="top-center"
+          toastOptions={{
+            style: {
+              background: "#333",
+              color: "#fff",
+              borderRadius: "10px",
+            },
+          }}
+        />
       </body>
     </html>
   );
