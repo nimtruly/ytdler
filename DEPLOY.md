@@ -106,6 +106,7 @@ FRONTEND_URL=https://yourdomain.com
 TRUST_PROXY=1
 YT_DLP_CONCURRENT_FRAGMENTS=8
 YT_DLP_HTTP_CHUNK_SIZE=10M
+DOWNLOAD_CACHE_MAX_MB=2048
 ```
 
 > Important: Set `TRUST_PROXY=1` so the per-IP rate limiter reads real client IPs from Caddy's `X-Forwarded-For` header instead of `127.0.0.1`. Set `FRONTEND_URL` to your exact frontend origin (no trailing slash).

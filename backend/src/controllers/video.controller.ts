@@ -110,6 +110,7 @@ export class VideoController {
   }
 
   private async streamRetainedFile(
+    req: Request,
     res: Response,
     filePath: string,
     filename: string,
@@ -119,15 +120,66 @@ export class VideoController {
       throw new Error("Prepared file is no longer available");
     }
 
+    const totalSize = stat.size;
     const ext = path.extname(filename).toLowerCase();
     const contentType = MIME_TYPES[ext] || "application/octet-stream";
 
     res.setHeader("Content-Disposition", buildContentDisposition(filename));
     res.setHeader("Content-Type", contentType);
-    res.setHeader("Content-Length", stat.size);
+    res.setHeader("Accept-Ranges", "bytes");
     res.setHeader("X-Content-Type-Options", "nosniff");
 
+    const rangeHeader = req.headers.range;
+    let start = 0;
+    let end = totalSize - 1;
+    let isPartial = false;
+
+    if (typeof rangeHeader === "string" && rangeHeader.startsWith("bytes=")) {
+      const firstRange = rangeHeader.slice(6).split(",")[0]?.trim() || "";
+      const [rawStart, rawEnd] = firstRange.split("-");
+      if (rawStart === "" && rawEnd) {
+        const suffixLen = Number(rawEnd);
+        if (!Number.isInteger(suffixLen) || suffixLen <= 0) {
+          res.setHeader("Content-Range", `bytes */${totalSize}`);
+          res.status(416).end();
+          return;
+        }
+        start = Math.max(0, totalSize - suffixLen);
+        end = totalSize - 1;
+      } else {
+        start = Number(rawStart);
+        end = rawEnd ? Number(rawEnd) : totalSize - 1;
+        if (
+          !Number.isInteger(start) ||
+          !Number.isInteger(end) ||
+          start < 0 ||
+          end < start ||
+          start >= totalSize
+        ) {
+          res.setHeader("Content-Range", `bytes */${totalSize}`);
+          res.status(416).end();
+          return;
+        }
+        end = Math.min(end, totalSize - 1);
+      }
+      isPartial = true;
+    }
+
+    const chunkSize = Math.max(0, end - start + 1);
+    res.setHeader("Content-Length", chunkSize);
+    if (isPartial) {
+      res.status(206);
+      res.setHeader("Content-Range", `bytes ${start}-${end}/${totalSize}`);
+    }
+
+    if (req.method === "HEAD") {
+      res.end();
+      return;
+    }
+
     const fileStream = fs.createReadStream(filePath, {
+      start,
+      end,
       highWaterMark: STREAM_HIGH_WATER_MARK,
     });
 
@@ -178,8 +230,16 @@ export class VideoController {
       }
 
       const videoInfo = await this.youtubeService.getVideoInfo(url);
+      const etag = `W/"${videoInfo.id}-${videoInfo.formats.length}-${videoInfo.duration || 0}"`;
       res.setHeader("Cache-Control", "private, max-age=180");
       res.setHeader("Vary", "Accept-Encoding");
+      res.setHeader("ETag", etag);
+
+      const ifNoneMatch = req.headers["if-none-match"];
+      if (typeof ifNoneMatch === "string" && ifNoneMatch.includes(etag)) {
+        res.status(304).end();
+        return;
+      }
 
       const acceptEncoding = String(req.headers["accept-encoding"] || "");
       const jsonPayload = Buffer.from(JSON.stringify(videoInfo));
@@ -395,7 +455,6 @@ export class VideoController {
         return;
       }
 
-      const job = downloadJobManager.createJob();
       const options = {
         formatId: req.body?.formatId as string | undefined,
         format: req.body?.format as string | undefined,
@@ -409,6 +468,33 @@ export class VideoController {
         suffix: req.body?.suffix as string | undefined,
       };
 
+      const videoKey =
+        this.youtubeService.extractVideoId(url) ||
+        this.youtubeService.normalizeUrl(url);
+      const requestKey = JSON.stringify([
+        videoKey,
+        options.formatId || "",
+        options.format || "video",
+        options.quality || "best",
+        (options.container || "").toLowerCase(),
+        (options.audioFormat || "").toLowerCase(),
+        (options.startTime || "").trim(),
+        (options.endTime || "").trim(),
+        options.embedSubs ? options.subLang || "" : "",
+        options.suffix || "",
+      ]);
+
+      const reusable = downloadJobManager.findReusableJob(requestKey);
+      if (reusable) {
+        res.status(202).json({
+          jobId: reusable.jobId,
+          cached: reusable.state.status === "ready",
+        });
+        return;
+      }
+
+      const job = downloadJobManager.createJob(requestKey);
+
       void this.youtubeService.startDownloadJob(
         url,
         options,
@@ -417,7 +503,7 @@ export class VideoController {
           downloadJobManager.updateJob(job.jobId, patch, filePath),
       );
 
-      res.status(202).json({ jobId: job.jobId });
+      res.status(202).json({ jobId: job.jobId, cached: false });
     } catch (error) {
       console.error("Error creating download job:", error);
       res.status(500).json({
@@ -457,7 +543,7 @@ export class VideoController {
         return;
       }
 
-      await this.streamRetainedFile(res, job.filePath, job.state.filename);
+      await this.streamRetainedFile(req, res, job.filePath, job.state.filename);
     } catch (error) {
       console.error("Error serving job file:", error);
       if (!res.headersSent) {
