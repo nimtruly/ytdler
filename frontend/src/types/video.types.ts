@@ -23,6 +23,9 @@ export interface VideoFormat {
 export interface DownloadRequest {
   url: string;
   formatId?: string;
+  format?: string;
+  quality?: string;
+  suffix?: string;
 }
 
 export interface ErrorResponse {
