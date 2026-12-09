@@ -1,4 +1,5 @@
 import YTDlpWrap from "yt-dlp-wrap";
+import { execFileSync } from "child_process";
 import crypto from "crypto";
 import path from "path";
 import fs from "fs";
@@ -41,6 +42,7 @@ export class YouTubeService {
   private ytDlpPath: string;
   private initialized: boolean = false;
   private initPromise: Promise<void> | null = null;
+  private aria2cPath: string | null = null;
   private infoCache = new Map<string, CacheEntry<VideoInfo>>();
   private inflightInfo = new Map<string, Promise<VideoInfo>>();
 
@@ -49,6 +51,7 @@ export class YouTubeService {
     this.ytDlpPath = path.join(process.cwd(), "bin", binaryName);
     this.ytDlp = new YTDlpWrap(this.ytDlpPath);
     this.downloadsDir = path.join(process.cwd(), "downloads");
+    this.aria2cPath = this.detectAria2c();
 
     void this.cleanupStaleDownloads();
     const cleanupTimer = setInterval(
@@ -56,6 +59,35 @@ export class YouTubeService {
       30 * 60 * 1000,
     );
     cleanupTimer.unref();
+  }
+
+  private detectAria2c(): string | null {
+    const exeName = process.platform === "win32" ? "aria2c.exe" : "aria2c";
+    const localBin = path.join(process.cwd(), "bin", exeName);
+    if (fs.existsSync(localBin)) return localBin;
+
+    if (process.platform === "win32" && process.env.LOCALAPPDATA) {
+      const wingetLink = path.join(
+        process.env.LOCALAPPDATA,
+        "Microsoft",
+        "WinGet",
+        "Links",
+        "aria2c.exe",
+      );
+      if (fs.existsSync(wingetLink)) return wingetLink;
+    }
+
+    try {
+      const locator = process.platform === "win32" ? "where" : "which";
+      const out = execFileSync(locator, [exeName], {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+      });
+      const first = out.split(/\r?\n/).find((l) => l.trim().length > 0);
+      return first ? first.trim() : null;
+    } catch {
+      return null;
+    }
   }
 
   private async cleanupStaleDownloads(): Promise<void> {
@@ -340,10 +372,11 @@ export class YouTubeService {
       return ` (${quality})${clipTag}`;
     }
 
-    try {
-      const info = await this.getVideoInfo(url);
+    // Read from in-memory cache only (0 ms) to avoid spawning an extra yt-dlp process
+    const cached = this.getCachedInfo(this.getCacheKey(url));
+    if (cached) {
       const heights =
-        info.formats
+        cached.formats
           ?.filter((f) => f.vcodec && f.vcodec !== "none")
           ?.map((f) => {
             const match = f.resolution.match(/(\d+)x(\d+)/);
@@ -359,12 +392,9 @@ export class YouTubeService {
         if (maxHeight >= 1440) return ` (1440p)${clipTag}`;
         return ` (${maxHeight}p)${clipTag}`;
       }
-    } catch (e) {
-      console.error("Failed to fetch video info for suffix:", e);
-      return ` (Best)${clipTag}`;
     }
 
-    return clipTag;
+    return ` (Best)${clipTag}`;
   }
 
   private async buildDownloadArgs(
@@ -452,12 +482,22 @@ export class YouTubeService {
       args.push("--force-ipv4");
     }
 
-    if (startSec !== null || endSec !== null) {
+    const isClip = startSec !== null || endSec !== null;
+
+    if (isClip) {
       const startStr =
         startSec !== null ? this.formatTimestamp(startSec) : "00:00";
       const endStr = endSec !== null ? this.formatTimestamp(endSec) : "inf";
+      // Fast keyframe stream-copy by default (avoids slow ffmpeg re-encoding)
       args.push("--download-sections", `*${startStr}-${endStr}`);
-      args.push("--force-keyframes-at-cuts");
+    } else if (this.aria2cPath) {
+      // 16 parallel HTTPS connections per stream when aria2c is available
+      args.push(
+        "--downloader",
+        this.aria2cPath,
+        "--downloader-args",
+        "aria2c:-x 16 -s 16 -k 1M --min-split-size=1M",
+      );
     }
 
     if (formatId) {
@@ -468,9 +508,16 @@ export class YouTubeService {
     } else if (format === "audio") {
       const targetAudioFmt = audioFormat || "mp3";
       const audioBitrate = quality === "128kbps" ? "128K" : "320K";
+      // Prefer native m4a/opus audio streams to avoid unnecessary transcoding
+      const audioSelector =
+        targetAudioFmt === "m4a"
+          ? "bestaudio[ext=m4a]/bestaudio/best"
+          : targetAudioFmt === "opus"
+            ? "bestaudio[ext=webm]/bestaudio/best"
+            : "bestaudio/best";
       args.push(
         "--format",
-        "bestaudio/best",
+        audioSelector,
         "--extract-audio",
         "--audio-format",
         targetAudioFmt,
@@ -478,15 +525,31 @@ export class YouTubeService {
         audioBitrate,
       );
     } else {
+      const preferMp4 = !container || container === "mp4";
       if (quality && quality !== "best" && quality !== "highest") {
         const height = parseInt(quality, 10);
         if (!isNaN(height) && height > 0) {
-          args.push("--format", `bestvideo[height<=${height}]+bestaudio/best`);
+          args.push(
+            "--format",
+            preferMp4
+              ? `bestvideo[height<=${height}][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=${height}]+bestaudio/best`
+              : `bestvideo[height<=${height}]+bestaudio/best`,
+          );
         } else {
-          args.push("--format", "bestvideo+bestaudio/best");
+          args.push(
+            "--format",
+            preferMp4
+              ? "bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo+bestaudio/best"
+              : "bestvideo+bestaudio/best",
+          );
         }
       } else {
-        args.push("--format", "bestvideo+bestaudio/best");
+        args.push(
+          "--format",
+          preferMp4
+            ? "bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo+bestaudio/best"
+            : "bestvideo+bestaudio/best",
+        );
       }
       if (container) {
         args.push("--merge-output-format", container);
@@ -590,21 +653,65 @@ export class YouTubeService {
       await new Promise<void>((resolve, reject) => {
         const emitter = this.ytDlp.exec(["--newline", ...args]);
         let stderrBuffer = "";
+        let lastRawPct = 0;
+        let streamIndex = 0;
+        let maxMapped = 4;
 
-        emitter.on("progress", (progress) => {
-          const rawPct = typeof progress.percent === "number" ? progress.percent : 0;
-          const mapped = Math.min(85, Math.max(4, Math.round(rawPct * 0.85)));
+        const emitDownloadPercent = (
+          rawPct: number,
+          stage: string,
+          speed?: string,
+          eta?: string,
+        ) => {
+          if (rawPct + 20 < lastRawPct) {
+            streamIndex = Math.min(1, streamIndex + 1);
+          }
+          lastRawPct = rawPct;
+          const mapped =
+            streamIndex === 0
+              ? Math.round(4 + rawPct * 0.61) // 4% -> 65%
+              : Math.round(65 + rawPct * 0.23); // 65% -> 88%
+          maxMapped = Math.max(maxMapped, Math.min(88, mapped));
           onUpdate({
             status: "downloading",
-            percent: mapped,
-            stage: "Downloading media streams...",
-            speed: progress.currentSpeed || undefined,
-            eta: progress.eta || undefined,
+            percent: maxMapped,
+            stage,
+            speed,
+            eta,
           });
+        };
+
+        emitter.on("progress", (progress) => {
+          const rawPct =
+            typeof progress.percent === "number" ? progress.percent : 0;
+          emitDownloadPercent(
+            rawPct,
+            streamIndex === 0
+              ? "Downloading video stream..."
+              : "Downloading audio stream...",
+            progress.currentSpeed || undefined,
+            progress.eta || undefined,
+          );
         });
 
         emitter.on("ytDlpEvent", (eventType, eventData) => {
           const typeLower = (eventType || "").toLowerCase();
+          const line = String(eventData || "");
+          // Parse aria2c progress lines e.g. "(45%)" and "DL:12MiB" "ETA:2s"
+          if (line.includes("%)") && line.includes("DL:")) {
+            const pctMatch = line.match(/\((\d{1,3})%\)/);
+            const speedMatch = line.match(/DL:([^\s\]]+)/);
+            const etaMatch = line.match(/ETA:([^\s\]]+)/);
+            if (pctMatch) {
+              emitDownloadPercent(
+                Number(pctMatch[1]),
+                "Downloading media streams (16x parallel)...",
+                speedMatch ? `${speedMatch[1]}/s` : undefined,
+                etaMatch ? etaMatch[1] : undefined,
+              );
+              return;
+            }
+          }
           if (
             typeLower.includes("merger") ||
             typeLower.includes("extractaudio") ||
