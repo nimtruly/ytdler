@@ -241,7 +241,9 @@ export class YouTubeService {
       await this.ensureYtDlpExists();
 
       try {
-        const info = await this.ytDlp.getVideoInfo([
+        const rawJson = await this.ytDlp.execPromise([
+          "--dump-single-json",
+          "--skip-download",
           "--no-playlist",
           "--no-warnings",
           "--socket-timeout",
@@ -251,6 +253,7 @@ export class YouTubeService {
           "--",
           normalizedUrl,
         ]);
+        const info = JSON.parse(rawJson);
 
         const formats: VideoFormat[] = (info.formats || [])
           .filter(
