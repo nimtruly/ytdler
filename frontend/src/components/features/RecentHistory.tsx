@@ -2,6 +2,7 @@
 
 import { Download, ExternalLink, Trash2, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { VideoService } from "@/services/video.service"
 import type { HistoryItem } from "@/types/video.types"
 
 interface RecentHistoryProps {
@@ -92,9 +93,22 @@ export function RecentHistory({
             >
               <div className="flex min-w-0 items-center gap-3">
                 <img
-                  src={item.thumbnail}
+                  src={VideoService.getOptimizedThumbnail(
+                    item.videoId,
+                    "thumb",
+                    item.thumbnail,
+                  )}
+                  onError={(e) => {
+                    if (
+                      item.thumbnail &&
+                      e.currentTarget.src !== item.thumbnail
+                    ) {
+                      e.currentTarget.src = item.thumbnail
+                    }
+                  }}
                   alt={item.title}
                   loading="lazy"
+                  decoding="async"
                   className="h-10 w-16 shrink-0 rounded bg-secondary object-cover"
                 />
                 <div className="min-w-0 flex-1">

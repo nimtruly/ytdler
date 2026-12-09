@@ -118,6 +118,18 @@ export class VideoService {
     return `${API_BASE_URL}/api/video/thumbnail?${params.toString()}`;
   }
 
+  static getOptimizedThumbnail(
+    videoId: string | undefined,
+    size: "preview" | "thumb",
+    fallbackUrl?: string,
+  ): string {
+    if (videoId && /^[a-zA-Z0-9_-]{11}$/.test(videoId)) {
+      const variant = size === "preview" ? "sddefault" : "mqdefault";
+      return `https://i.ytimg.com/vi_webp/${videoId}/${variant}.webp`;
+    }
+    return fallbackUrl || "";
+  }
+
   static triggerBrowserDownload(downloadUrl: string, filename?: string): void {
     const link = document.createElement("a");
     link.href = downloadUrl;
@@ -253,9 +265,13 @@ export class VideoService {
         const data: VideoInfo = await response.json();
         this.setCachedInfo(cacheKey, data);
 
-        if (typeof window !== "undefined" && data.thumbnail) {
+        if (typeof window !== "undefined" && (data.id || data.thumbnail)) {
           const img = new window.Image();
-          img.src = data.thumbnail;
+          img.src = this.getOptimizedThumbnail(
+            data.id,
+            "preview",
+            data.thumbnail,
+          );
         }
 
         return data;

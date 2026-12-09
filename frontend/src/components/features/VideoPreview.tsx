@@ -77,7 +77,16 @@ export function VideoPreview({
     <article className="sheet-elevated flex min-w-0 flex-col space-y-4 rounded-[26px] p-4 sm:p-6">
       <div className="relative aspect-video w-full overflow-hidden rounded-[18px] bg-secondary">
         <img
-          src={video.thumbnail}
+          src={VideoService.getOptimizedThumbnail(
+            video.id,
+            "preview",
+            video.thumbnail,
+          )}
+          onError={(e) => {
+            if (video.thumbnail && e.currentTarget.src !== video.thumbnail) {
+              e.currentTarget.src = video.thumbnail
+            }
+          }}
           alt={`Thumbnail for ${video.title}`}
           loading="eager"
           decoding="async"
