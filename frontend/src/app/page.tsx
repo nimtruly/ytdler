@@ -229,6 +229,25 @@ export default function Home() {
     }
   }, [])
 
+  useEffect(() => {
+    const defaultTitle = "YTDLER - YouTube Video, Audio & Clip Downloader"
+    if (
+      jobProgress &&
+      (jobProgress.status === "queued" ||
+        jobProgress.status === "downloading" ||
+        jobProgress.status === "converting")
+    ) {
+      document.title = `(${Math.round(jobProgress.percent)}%) Downloading - YTDLER`
+    } else if (jobProgress?.status === "ready") {
+      document.title = `Ready: ${jobProgress.filename || "Download"} - YTDLER`
+    } else {
+      document.title = defaultTitle
+    }
+    return () => {
+      document.title = defaultTitle
+    }
+  }, [jobProgress])
+
   const handleDownload = async (request: DownloadRequest) => {
     sseCleanupRef.current?.()
     sseCleanupRef.current = null
