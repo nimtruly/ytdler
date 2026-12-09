@@ -2,7 +2,9 @@
 
 import { useMemo, useState } from "react"
 import { motion } from "framer-motion"
-import { Download, FileAudio, FileVideo, Scissors } from "lucide-react"
+import { Download, FileAudio, FileVideo, Scissors, Subtitles } from "lucide-react"
+import { toast } from "react-hot-toast"
+import { VideoService } from "@/services/video.service"
 import { Button } from "@/components/ui/button"
 import {
   Select,
@@ -114,6 +116,11 @@ export function DownloadPanel({
     videoData?.duration ? formatSecondsToStamp(videoData.duration) : "",
   )
   const [trimError, setTrimError] = useState<string | null>(null)
+  const subtitles = videoData?.subtitles || []
+  const [subLang, setSubLang] = useState<string>(
+    () => subtitles.find((s) => s.lang.startsWith("en"))?.lang || subtitles[0]?.lang || "",
+  )
+  const [embedSubs, setEmbedSubs] = useState(false)
 
   const { maxHeight, availableQualities, sizeByHeight, bestAudioSize } =
     useMemo(() => {
@@ -197,8 +204,17 @@ export function DownloadPanel({
       audioFormat: format === "audio" ? audioFormat : undefined,
       startTime: trimEnabled ? startTime.trim() : undefined,
       endTime: trimEnabled ? endTime.trim() : undefined,
+      subLang: format === "video" && embedSubs && subLang ? subLang : undefined,
+      embedSubs: format === "video" && embedSubs && Boolean(subLang),
       suffix,
     })
+  }
+
+  const handleSubtitleDownload = (subFmt: "srt" | "vtt") => {
+    if (!subLang) return
+    const url = VideoService.getSubtitlesUrl(videoUrl, subLang, subFmt)
+    VideoService.triggerBrowserDownload(url)
+    toast.success(`Downloading ${subLang.toUpperCase()} subtitles (.${subFmt})...`)
   }
 
   return (
@@ -433,6 +449,70 @@ export function DownloadPanel({
             </div>
           )}
         </div>
+
+        {/* Subtitles / Captions */}
+        {subtitles.length > 0 && (
+          <div className="space-y-3 rounded-xl border border-border bg-secondary/35 p-3.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Subtitles className="h-4 w-4 text-primary" aria-hidden="true" />
+                <span className="text-sm font-semibold text-foreground">
+                  Subtitles &amp; Captions
+                </span>
+              </div>
+              {format === "video" && (
+                <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-muted-foreground">
+                  <input
+                    type="checkbox"
+                    checked={embedSubs}
+                    onChange={(e) => setEmbedSubs(e.target.checked)}
+                    className="h-4 w-4 rounded border-input accent-emerald-600"
+                  />
+                  Embed in video
+                </label>
+              )}
+            </div>
+
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+              <Select value={subLang} onValueChange={setSubLang}>
+                <SelectTrigger className="h-9 flex-1 text-xs" aria-label="Subtitle language">
+                  <SelectValue placeholder="Choose language" />
+                </SelectTrigger>
+                <SelectContent>
+                  {subtitles.map((track) => (
+                    <SelectItem key={track.lang} value={track.lang}>
+                      {track.name} ({track.lang})
+                      {track.isAuto ? " · Auto" : ""}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+
+              <div className="flex items-center gap-1.5">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => handleSubtitleDownload("srt")}
+                  disabled={!subLang}
+                  className="h-9 px-3 text-xs font-semibold"
+                >
+                  .SRT
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => handleSubtitleDownload("vtt")}
+                  disabled={!subLang}
+                  className="h-9 px-3 text-xs font-semibold"
+                >
+                  .VTT
+                </Button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
 
       <div className="mt-6 border-t border-border pt-5">
