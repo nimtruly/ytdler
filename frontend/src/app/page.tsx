@@ -1,4 +1,3 @@
-
 "use client"
 
 import { useState } from "react"
@@ -9,71 +8,75 @@ import { DownloadPanel } from "@/components/features/DownloadPanel"
 import { Button } from "@/components/ui/button"
 import { ArrowLeft } from "lucide-react"
 import { toast } from "react-hot-toast"
+import { VideoService } from "@/services/video.service"
+import type { VideoInfo } from "@/types/video.types"
 
 export default function Home() {
   const [videoUrl, setVideoUrl] = useState("")
-  const [videoData, setVideoData] = useState<any>(null)
+  const [videoData, setVideoData] = useState<VideoInfo | null>(null)
   const [isLoading, setIsLoading] = useState(false)
   const [isDownloading, setIsDownloading] = useState(false)
   const [step, setStep] = useState<"hero" | "result">("hero")
 
   const fetchVideoInfo = async (url: string) => {
+    const trimmedUrl = url.trim()
     setIsLoading(true)
-    // Show loading toast or UI update
     const loadingToast = toast.loading("Fetching video details...")
-    
+
     try {
-      // Use local backend URL
-      const response = await fetch(`http://localhost:3001/api/video/info?url=${encodeURIComponent(url)}`)
-      
-      if (!response.ok) {
-        throw new Error("Failed to fetch video info")
-      }
-      
-      const data = await response.json()
-      
-      // Transform data if needed to match VideoPreview props
-      // Assuming backend returns: { title, thumbnail, duration, ... }
-      // If backend returns different structure, we map it here.
-      // For now passing data directly, assuming typical ytdler format.
-      
+      const data = await VideoService.getVideoInfo(trimmedUrl)
+
       setVideoData(data)
-      setVideoUrl(url)
+      setVideoUrl(trimmedUrl)
       setStep("result")
       toast.dismiss(loadingToast)
       toast.success("Video found!")
     } catch (error) {
       toast.dismiss(loadingToast)
-      toast.error("Failed to fetch video details. Please check the URL.")
+      const message =
+        error instanceof Error
+          ? error.message
+          : "Failed to fetch video details. Please check the URL."
+      toast.error(message)
       console.error(error)
     } finally {
       setIsLoading(false)
     }
   }
 
-  const handleDownload = async (format: string, quality: string) => {
+  const handleDownload = async (
+    format: string,
+    quality: string,
+    suffix?: string,
+  ) => {
     setIsDownloading(true)
-    toast.success("Download triggered! The file will start downloading in the background.", { duration: 5000 })
-    
+    toast.success(
+      "Download started! Your browser will save the file once ready.",
+      { duration: 5000 },
+    )
+
     try {
-      const downloadUrl = `http://localhost:3001/api/video/download?url=${encodeURIComponent(videoUrl)}&format=${format}&quality=${quality}`;
-      
+      const downloadUrl = VideoService.getDownloadUrl({
+        url: videoUrl,
+        format,
+        quality,
+        suffix,
+      })
+
       // Trigger native browser download using a hidden iframe
-      const iframe = document.createElement("iframe");
-      iframe.style.display = "none";
-      iframe.src = downloadUrl;
-      document.body.appendChild(iframe);
-      
-      // Clean up the iframe after a short delay
+      const iframe = document.createElement("iframe")
+      iframe.style.display = "none"
+      iframe.src = downloadUrl
+      document.body.appendChild(iframe)
+
+      // Keep iframe alive long enough for large server-side merges before removing
       setTimeout(() => {
-        document.body.removeChild(iframe);
-      }, 15000);
-      
+        iframe.remove()
+      }, 5 * 60 * 1000)
     } catch (error) {
       toast.error("Failed to trigger download.")
       console.error(error)
     } finally {
-      // Release the loading spinner quickly so the UI remains active
       setTimeout(() => {
         setIsDownloading(false)
       }, 1000)
@@ -88,18 +91,17 @@ export default function Home() {
 
   return (
     <main className="relative min-h-screen w-full overflow-hidden bg-gradient-to-br from-gray-50 via-white to-emerald-50/30 font-sans text-gray-900 selection:bg-emerald-100 selection:text-emerald-900">
-      
       {/* Decorative Blob */}
-      <div className="absolute top-0 right-0 -z-10 h-[500px] w-[500px] rounded-full bg-gradient-to-b from-emerald-100/40 to-transparent blur-3xl" />
-      <div className="absolute bottom-0 left-0 -z-10 h-[500px] w-[500px] rounded-full bg-gradient-to-t from-gray-100/40 to-transparent blur-3xl" />
+      <div className="pointer-events-none absolute top-0 right-0 -z-10 h-[500px] w-[500px] rounded-full bg-gradient-to-b from-emerald-100/40 to-transparent blur-3xl" />
+      <div className="pointer-events-none absolute bottom-0 left-0 -z-10 h-[500px] w-[500px] rounded-full bg-gradient-to-t from-gray-100/40 to-transparent blur-3xl" />
 
       <div className="container mx-auto px-4 py-8 md:py-16">
         <AnimatePresence mode="wait">
-          {step === "hero" ? (
-            <HeroSection 
-              key="hero" 
-              onVideoUrlSubmit={fetchVideoInfo} 
-              isLoading={isLoading} 
+          {step === "hero" || !videoData ? (
+            <HeroSection
+              key="hero"
+              onVideoUrlSubmit={fetchVideoInfo}
+              isLoading={isLoading}
             />
           ) : (
             <motion.div
@@ -111,8 +113,8 @@ export default function Home() {
               className="mx-auto max-w-6xl"
             >
               <div className="mb-8">
-                <Button 
-                  variant="ghost" 
+                <Button
+                  variant="ghost"
                   onClick={handleBack}
                   className="group pl-0 hover:bg-transparent hover:text-emerald-600"
                 >
@@ -123,11 +125,11 @@ export default function Home() {
 
               <div className="grid gap-8 lg:grid-cols-2 lg:gap-12">
                 <VideoPreview video={videoData} />
-                <DownloadPanel 
-                  key={videoData?.id || "panel"}
+                <DownloadPanel
+                  key={videoData.id || "panel"}
                   videoData={videoData}
-                  onDownload={handleDownload} 
-                  isDownloading={isDownloading} 
+                  onDownload={handleDownload}
+                  isDownloading={isDownloading}
                 />
               </div>
             </motion.div>
