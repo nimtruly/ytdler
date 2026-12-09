@@ -194,7 +194,7 @@ export function BatchQueue({
         </span>
       </div>
 
-      <div className="surface-quiet space-y-4 rounded-xl p-5">
+      <div className="sheet-elevated space-y-4 rounded-[26px] p-5 sm:p-6">
         <div className="space-y-2">
           <div className="flex items-center justify-between gap-2">
             <Label
@@ -328,7 +328,7 @@ export function BatchQueue({
             {entries.map((entry) => (
               <li
                 key={entry.id}
-                className="surface-quiet flex flex-col gap-3 rounded-xl p-3.5 sm:flex-row sm:items-center sm:justify-between"
+                className="sheet-elevated flex flex-col gap-3 rounded-[20px] p-4 sm:flex-row sm:items-center sm:justify-between"
               >
                 <div className="flex min-w-0 items-center gap-3">
                   {entry.info?.thumbnail ? (
