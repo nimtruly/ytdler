@@ -14,6 +14,8 @@ export default function sitemap(): MetadataRoute.Sitemap {
     "/youtube-thumbnail-downloader",
     "/youtube-batch-downloader",
     "/history",
+    "/faq",
+    "/legal",
     "/about",
     "/privacy",
     "/terms",
