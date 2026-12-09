@@ -83,12 +83,20 @@ export class DownloadJobManager {
     job.expiresAt = Date.now() + JOB_TTL_MS;
 
     const payload = `data: ${JSON.stringify(job.state)}\n\n`;
+    const isTerminal =
+      job.state.status === "ready" || job.state.status === "error";
     for (const res of job.subscribers) {
       try {
         res.write(payload);
+        if (isTerminal) {
+          res.end();
+        }
       } catch {
         job.subscribers.delete(res);
       }
+    }
+    if (isTerminal) {
+      job.subscribers.clear();
     }
   }
 
@@ -96,8 +104,13 @@ export class DownloadJobManager {
     const job = this.jobs.get(jobId);
     if (!job) return false;
 
-    job.subscribers.add(res);
     res.write(`data: ${JSON.stringify(job.state)}\n\n`);
+    if (job.state.status === "ready" || job.state.status === "error") {
+      res.end();
+      return true;
+    }
+
+    job.subscribers.add(res);
 
     res.on("close", () => {
       job.subscribers.delete(res);

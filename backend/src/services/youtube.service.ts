@@ -22,6 +22,7 @@ const ALLOWED_SUB_FORMATS = new Set(["srt", "vtt"]);
 
 const INFO_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
 const INFO_CACHE_MAX_ENTRIES = 100;
+const RAW_INFO_CACHE_MAX_ENTRIES = 50;
 const STALE_FILE_MAX_AGE_MS = 60 * 60 * 1000; // 1 hour
 const CONCURRENT_FRAGMENTS = String(
   Math.max(
@@ -44,6 +45,7 @@ export class YouTubeService {
   private initPromise: Promise<void> | null = null;
   private aria2cPath: string | null = null;
   private infoCache = new Map<string, CacheEntry<VideoInfo>>();
+  private rawInfoCache = new Map<string, CacheEntry<string>>();
   private inflightInfo = new Map<string, Promise<VideoInfo>>();
 
   constructor() {
@@ -53,6 +55,7 @@ export class YouTubeService {
     this.downloadsDir = path.join(process.cwd(), "downloads");
     this.aria2cPath = this.detectAria2c();
 
+    void this.ensureYtDlpExists().catch(() => {});
     void this.cleanupStaleDownloads();
     const cleanupTimer = setInterval(
       () => void this.cleanupStaleDownloads(),
@@ -188,6 +191,27 @@ export class YouTubeService {
     });
   }
 
+  private getCachedRawInfo(cacheKey: string): string | null {
+    const entry = this.rawInfoCache.get(cacheKey);
+    if (!entry) return null;
+    if (Date.now() > entry.expiresAt) {
+      this.rawInfoCache.delete(cacheKey);
+      return null;
+    }
+    return entry.value;
+  }
+
+  private setCachedRawInfo(cacheKey: string, rawJson: string): void {
+    if (this.rawInfoCache.size >= RAW_INFO_CACHE_MAX_ENTRIES) {
+      const oldestKey = this.rawInfoCache.keys().next().value;
+      if (oldestKey) this.rawInfoCache.delete(oldestKey);
+    }
+    this.rawInfoCache.set(cacheKey, {
+      value: rawJson,
+      expiresAt: Date.now() + INFO_CACHE_TTL_MS,
+    });
+  }
+
   private sanitizeSuffix(raw?: string): string {
     if (!raw) return "";
     const cleaned = raw.replace(/[<>:"/\\|?*\r\n]/g, "").trim().slice(0, 48);
@@ -279,6 +303,7 @@ export class YouTubeService {
           "--skip-download",
           "--no-playlist",
           "--no-warnings",
+          "--no-check-formats",
           "--socket-timeout",
           "15",
           "--js-runtimes",
@@ -325,6 +350,7 @@ export class YouTubeService {
         };
 
         this.setCachedInfo(cacheKey, result);
+        this.setCachedRawInfo(cacheKey, jsonLine);
         return result;
       } catch (error) {
         throw new Error(
@@ -412,7 +438,8 @@ export class YouTubeService {
       embedSubs?: boolean;
       suffix?: string;
     },
-  ): Promise<{ args: string[]; suffix: string }> {
+    useCachedInfoJson: boolean = true,
+  ): Promise<{ args: string[]; suffix: string; infoJsonPath: string | null }> {
     const formatId = options?.formatId;
     const format = options?.format;
     const quality = options?.quality;
@@ -569,8 +596,21 @@ export class YouTubeService {
       );
     }
 
-    args.push("--", normalizedUrl);
-    return { args, suffix };
+    let infoJsonPath: string | null = null;
+    if (useCachedInfoJson) {
+      const cachedRaw = this.getCachedRawInfo(this.getCacheKey(normalizedUrl));
+      if (cachedRaw) {
+        infoJsonPath = path.join(this.downloadsDir, `${jobId}.info.json`);
+        await fsp.writeFile(infoJsonPath, cachedRaw, "utf8");
+        args.push("--load-info-json", infoJsonPath);
+      }
+    }
+
+    if (!infoJsonPath) {
+      args.push("--", normalizedUrl);
+    }
+
+    return { args, suffix, infoJsonPath };
   }
 
   private async resolveCompletedJobFile(
@@ -617,6 +657,109 @@ export class YouTubeService {
     };
   }
 
+  private runDownloadProcess(
+    args: string[],
+    onUpdate: (patch: Partial<JobProgressEvent>, filePath?: string) => void,
+  ): Promise<void> {
+    return new Promise<void>((resolve, reject) => {
+      const emitter = this.ytDlp.exec(["--newline", ...args]);
+      let stderrBuffer = "";
+      let lastRawPct = 0;
+      let streamIndex = 0;
+      let maxMapped = 4;
+
+      const emitDownloadPercent = (
+        rawPct: number,
+        stage: string,
+        speed?: string,
+        eta?: string,
+      ) => {
+        if (rawPct + 20 < lastRawPct) {
+          streamIndex = Math.min(1, streamIndex + 1);
+        }
+        lastRawPct = rawPct;
+        const mapped =
+          streamIndex === 0
+            ? Math.round(4 + rawPct * 0.61) // 4% -> 65%
+            : Math.round(65 + rawPct * 0.23); // 65% -> 88%
+        maxMapped = Math.max(maxMapped, Math.min(88, mapped));
+        onUpdate({
+          status: "downloading",
+          percent: maxMapped,
+          stage,
+          speed,
+          eta,
+        });
+      };
+
+      emitter.on("progress", (progress) => {
+        const rawPct =
+          typeof progress.percent === "number" ? progress.percent : 0;
+        emitDownloadPercent(
+          rawPct,
+          streamIndex === 0
+            ? "Downloading video stream..."
+            : "Downloading audio stream...",
+          progress.currentSpeed || undefined,
+          progress.eta || undefined,
+        );
+      });
+
+      emitter.on("ytDlpEvent", (eventType, eventData) => {
+        const typeLower = (eventType || "").toLowerCase();
+        const line = String(eventData || "");
+        // Parse aria2c progress lines e.g. "(45%)" and "DL:12MiB" "ETA:2s"
+        if (line.includes("%)") && line.includes("DL:")) {
+          const pctMatch = line.match(/\((\d{1,3})%\)/);
+          const speedMatch = line.match(/DL:([^\s\]]+)/);
+          const etaMatch = line.match(/ETA:([^\s\]]+)/);
+          if (pctMatch) {
+            emitDownloadPercent(
+              Number(pctMatch[1]),
+              "Downloading media streams (16x parallel)...",
+              speedMatch ? `${speedMatch[1]}/s` : undefined,
+              etaMatch ? etaMatch[1] : undefined,
+            );
+            return;
+          }
+        }
+        if (
+          typeLower.includes("merger") ||
+          typeLower.includes("extractaudio") ||
+          typeLower.includes("ffmpeg") ||
+          typeLower.includes("videoconvertor") ||
+          typeLower.includes("embedsubtitle")
+        ) {
+          onUpdate({
+            status: "converting",
+            percent: 92,
+            stage: "Muxing & converting file...",
+            speed: undefined,
+            eta: undefined,
+          });
+        } else if (typeLower === "error") {
+          stderrBuffer += `${eventData}\n`;
+        }
+      });
+
+      emitter.on("error", (err) => {
+        reject(err);
+      });
+
+      emitter.on("close", (code) => {
+        if (code === 0) {
+          resolve();
+        } else {
+          reject(
+            new Error(
+              stderrBuffer.trim() || `yt-dlp exited with code ${code}`,
+            ),
+          );
+        }
+      });
+    });
+  }
+
   async startDownloadJob(
     url: string,
     options: {
@@ -636,6 +779,7 @@ export class YouTubeService {
   ): Promise<void> {
     await this.ensureYtDlpExists();
     const normalizedUrl = this.normalizeUrl(url);
+    let infoJsonPath: string | null = null;
 
     try {
       onUpdate({
@@ -644,109 +788,40 @@ export class YouTubeService {
         stage: "Resolving streams...",
       });
 
-      const { args, suffix } = await this.buildDownloadArgs(
+      const firstAttempt = await this.buildDownloadArgs(
         normalizedUrl,
         jobId,
         options,
+        true,
       );
+      let suffix = firstAttempt.suffix;
+      infoJsonPath = firstAttempt.infoJsonPath;
 
-      await new Promise<void>((resolve, reject) => {
-        const emitter = this.ytDlp.exec(["--newline", ...args]);
-        let stderrBuffer = "";
-        let lastRawPct = 0;
-        let streamIndex = 0;
-        let maxMapped = 4;
+      try {
+        await this.runDownloadProcess(firstAttempt.args, onUpdate);
+      } catch (firstErr) {
+        if (!infoJsonPath) throw firstErr;
+        // Cached stream URLs may have expired; invalidate and retry fresh
+        this.rawInfoCache.delete(this.getCacheKey(normalizedUrl));
+        await fsp.unlink(infoJsonPath).catch(() => {});
+        infoJsonPath = null;
+        await this.cleanupJobFiles(jobId);
 
-        const emitDownloadPercent = (
-          rawPct: number,
-          stage: string,
-          speed?: string,
-          eta?: string,
-        ) => {
-          if (rawPct + 20 < lastRawPct) {
-            streamIndex = Math.min(1, streamIndex + 1);
-          }
-          lastRawPct = rawPct;
-          const mapped =
-            streamIndex === 0
-              ? Math.round(4 + rawPct * 0.61) // 4% -> 65%
-              : Math.round(65 + rawPct * 0.23); // 65% -> 88%
-          maxMapped = Math.max(maxMapped, Math.min(88, mapped));
-          onUpdate({
-            status: "downloading",
-            percent: maxMapped,
-            stage,
-            speed,
-            eta,
-          });
-        };
-
-        emitter.on("progress", (progress) => {
-          const rawPct =
-            typeof progress.percent === "number" ? progress.percent : 0;
-          emitDownloadPercent(
-            rawPct,
-            streamIndex === 0
-              ? "Downloading video stream..."
-              : "Downloading audio stream...",
-            progress.currentSpeed || undefined,
-            progress.eta || undefined,
-          );
+        onUpdate({
+          status: "downloading",
+          percent: 3,
+          stage: "Refreshing stream links...",
         });
 
-        emitter.on("ytDlpEvent", (eventType, eventData) => {
-          const typeLower = (eventType || "").toLowerCase();
-          const line = String(eventData || "");
-          // Parse aria2c progress lines e.g. "(45%)" and "DL:12MiB" "ETA:2s"
-          if (line.includes("%)") && line.includes("DL:")) {
-            const pctMatch = line.match(/\((\d{1,3})%\)/);
-            const speedMatch = line.match(/DL:([^\s\]]+)/);
-            const etaMatch = line.match(/ETA:([^\s\]]+)/);
-            if (pctMatch) {
-              emitDownloadPercent(
-                Number(pctMatch[1]),
-                "Downloading media streams (16x parallel)...",
-                speedMatch ? `${speedMatch[1]}/s` : undefined,
-                etaMatch ? etaMatch[1] : undefined,
-              );
-              return;
-            }
-          }
-          if (
-            typeLower.includes("merger") ||
-            typeLower.includes("extractaudio") ||
-            typeLower.includes("ffmpeg") ||
-            typeLower.includes("videoconvertor") ||
-            typeLower.includes("embedsubtitle")
-          ) {
-            onUpdate({
-              status: "converting",
-              percent: 92,
-              stage: "Muxing & converting file...",
-              speed: undefined,
-              eta: undefined,
-            });
-          } else if (typeLower === "error") {
-            stderrBuffer += `${eventData}\n`;
-          }
-        });
-
-        emitter.on("error", (err) => {
-          reject(err);
-        });
-
-        emitter.on("close", (code) => {
-          if (code === 0) {
-            resolve();
-          } else {
-            reject(
-              new Error(
-                stderrBuffer.trim() || `yt-dlp exited with code ${code}`,
-              ),
-            );
-          }
-        });
-      });
+        const fallback = await this.buildDownloadArgs(
+          normalizedUrl,
+          jobId,
+          options,
+          false,
+        );
+        suffix = fallback.suffix;
+        await this.runDownloadProcess(fallback.args, onUpdate);
+      }
 
       onUpdate({
         status: "converting",
@@ -780,6 +855,10 @@ export class YouTubeService {
         stage: "Download failed",
         error: message,
       });
+    } finally {
+      if (infoJsonPath) {
+        void fsp.unlink(infoJsonPath).catch(() => {});
+      }
     }
   }
 
@@ -802,16 +881,37 @@ export class YouTubeService {
 
     const normalizedUrl = this.normalizeUrl(url);
     const jobId = crypto.randomUUID().replace(/-/g, "").slice(0, 12);
+    let infoJsonPath: string | null = null;
 
     try {
-      const { args, suffix } = await this.buildDownloadArgs(
+      const firstAttempt = await this.buildDownloadArgs(
         normalizedUrl,
         jobId,
         options,
+        true,
       );
+      let suffix = firstAttempt.suffix;
+      infoJsonPath = firstAttempt.infoJsonPath;
 
       console.log("Starting download job:", jobId);
-      await this.ytDlp.execPromise(args);
+      try {
+        await this.ytDlp.execPromise(firstAttempt.args);
+      } catch (firstErr) {
+        if (!infoJsonPath) throw firstErr;
+        this.rawInfoCache.delete(this.getCacheKey(normalizedUrl));
+        await fsp.unlink(infoJsonPath).catch(() => {});
+        infoJsonPath = null;
+        await this.cleanupJobFiles(jobId);
+
+        const fallback = await this.buildDownloadArgs(
+          normalizedUrl,
+          jobId,
+          options,
+          false,
+        );
+        suffix = fallback.suffix;
+        await this.ytDlp.execPromise(fallback.args);
+      }
 
       const { filePath, filename } = await this.resolveCompletedJobFile(
         jobId,
@@ -824,6 +924,10 @@ export class YouTubeService {
       throw new Error(
         `Failed to download video: ${error instanceof Error ? error.message : "Unknown error"}`,
       );
+    } finally {
+      if (infoJsonPath) {
+        void fsp.unlink(infoJsonPath).catch(() => {});
+      }
     }
   }
 
@@ -899,7 +1003,10 @@ export class YouTubeService {
       const entries = await fsp.readdir(this.downloadsDir).catch(() => []);
       await Promise.all(
         entries
-          .filter((name) => name.startsWith(`${jobId}_`))
+          .filter(
+            (name) =>
+              name.startsWith(`${jobId}_`) || name === `${jobId}.info.json`,
+          )
           .map((name) =>
             fsp.unlink(path.join(this.downloadsDir, name)).catch(() => {}),
           ),
