@@ -33,10 +33,13 @@ export function AppHeader({
           onClick={onResetHome}
           className="inline-flex items-center gap-2 rounded-md py-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
-          <span
+          <svg
             aria-hidden="true"
-            className="h-2.5 w-2.5 rounded-full bg-primary"
-          />
+            viewBox="0 0 16 16"
+            className="h-4 w-4 fill-primary"
+          >
+            <path d="M3.5 2.75a.75.75 0 0 1 1.14-.64l8.5 5.25a.75.75 0 0 1 0 1.28l-8.5 5.25a.75.75 0 0 1-1.14-.64V2.75Z" />
+          </svg>
           <span className="font-mono text-sm font-semibold tracking-tight text-foreground">
             ytdler
           </span>
