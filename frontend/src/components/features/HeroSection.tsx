@@ -21,6 +21,7 @@ const schema = z.object({
 
 interface HeroSectionProps {
   onVideoUrlSubmit: (url: string) => void
+  onPrefetch?: () => void
   isLoading: boolean
 }
 
@@ -29,24 +30,28 @@ const container = {
   show: {
     opacity: 1,
     transition: {
-      staggerChildren: 0.1,
+      staggerChildren: 0.06,
     },
   },
   exit: {
     opacity: 0,
-    scale: 0.95,
+    scale: 0.98,
     transition: {
-      duration: 0.3,
+      duration: 0.18,
     },
   },
 }
 
 const item = {
-  hidden: { opacity: 0, y: 20 },
-  show: { opacity: 1, y: 0 },
+  hidden: { opacity: 0, y: 12 },
+  show: { opacity: 1, y: 0, transition: { duration: 0.25 } },
 }
 
-export function HeroSection({ onVideoUrlSubmit, isLoading }: HeroSectionProps) {
+export function HeroSection({
+  onVideoUrlSubmit,
+  onPrefetch,
+  isLoading,
+}: HeroSectionProps) {
   const {
     register,
     handleSubmit,
@@ -59,6 +64,14 @@ export function HeroSection({ onVideoUrlSubmit, isLoading }: HeroSectionProps) {
     onVideoUrlSubmit(data.url)
   }
 
+  const handlePaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
+    const pasted = e.clipboardData.getData("text").trim()
+    if (pasted && VideoService.validateUrl(pasted)) {
+      VideoService.prefetchVideoInfo(pasted)
+      onPrefetch?.()
+    }
+  }
+
   return (
     <motion.div
       variants={container}
@@ -69,7 +82,7 @@ export function HeroSection({ onVideoUrlSubmit, isLoading }: HeroSectionProps) {
     >
       <div className="glass relative flex w-full max-w-2xl flex-col items-center gap-8 rounded-3xl border p-8 px-6 text-center shadow-2xl md:p-12">
         {/* Background glow effect */}
-        <div className="pointer-events-none absolute -z-10 h-64 w-64 rounded-full bg-emerald-400/20 blur-[100px]" />
+        <div className="pointer-events-none absolute -z-10 h-64 w-64 rounded-full bg-emerald-400/20 blur-[80px]" />
 
         <motion.div variants={item}>
           <span className="inline-flex items-center rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold uppercase tracking-wide text-emerald-700">
@@ -98,6 +111,7 @@ export function HeroSection({ onVideoUrlSubmit, isLoading }: HeroSectionProps) {
             <Input
               {...register("url")}
               type="url"
+              onPaste={handlePaste}
               aria-label="YouTube video URL"
               aria-invalid={Boolean(errors.url)}
               placeholder="https://www.youtube.com/watch?v=..."
