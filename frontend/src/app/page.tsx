@@ -9,8 +9,6 @@ import {
   HeroSection,
   type PreferredPreset,
 } from "@/components/features/HeroSection"
-import { RateLimitNotice } from "@/components/features/RateLimitNotice"
-import { RecentHistory } from "@/components/features/RecentHistory"
 import { SiteFooter } from "@/components/features/SiteFooter"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -44,6 +42,14 @@ const FormatsTable = dynamic(loadFormatsTable)
 const BatchQueue = dynamic(loadBatchQueue, {
   loading: () => <Skeleton className="h-[320px] w-full rounded-[26px]" />,
 })
+const RateLimitNotice = dynamic(() =>
+  import("@/components/features/RateLimitNotice").then(
+    (m) => m.RateLimitNotice,
+  ),
+)
+const RecentHistory = dynamic(() =>
+  import("@/components/features/RecentHistory").then((m) => m.RecentHistory),
+)
 
 function updateBrowserUrl(params: { v?: string | null; mode?: WorkspaceMode }) {
   if (typeof window === "undefined") return
@@ -432,7 +438,7 @@ export default function Home() {
               onPrefetch={prefetchResultChunks}
               isLoading={isLoading}
             />
-            {!isHistoryOpen && (
+            {!isHistoryOpen && historyItems.length > 0 && (
               <RecentHistory
                 inline
                 items={historyItems}

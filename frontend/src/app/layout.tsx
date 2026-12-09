@@ -1,20 +1,12 @@
 import type { Metadata } from "next";
-import { Archivo, Inter } from "next/font/google";
+import { Archivo } from "next/font/google";
 import "./globals.css";
-import { Toaster } from "react-hot-toast";
+import { ClientToaster } from "@/components/features/ClientToaster";
 import { ThemeProvider } from "@/components/features/ThemeProvider";
 
 const archivo = Archivo({
   subsets: ["latin"],
-  weight: ["500", "600", "700", "800"],
   variable: "--font-display",
-  display: "swap",
-});
-
-const inter = Inter({
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
-  variable: "--font-sans",
   display: "swap",
 });
 
@@ -47,7 +39,7 @@ export default function RootLayout({
     <html
       lang="en"
       suppressHydrationWarning
-      className={`dark ${archivo.variable} ${inter.variable}`}
+      className={`dark ${archivo.variable}`}
     >
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
@@ -59,19 +51,7 @@ export default function RootLayout({
       <body className="font-sans">
         <ThemeProvider>
           {children}
-          <Toaster
-            position="top-center"
-            toastOptions={{
-              style: {
-                background: "hsl(var(--popover))",
-                color: "hsl(var(--popover-foreground))",
-                border: "none",
-                boxShadow: "0 12px 32px -12px rgba(0, 0, 0, 0.45)",
-                borderRadius: "14px",
-                fontSize: "0.875rem",
-              },
-            }}
-          />
+          <ClientToaster />
         </ThemeProvider>
       </body>
     </html>
