@@ -91,6 +91,7 @@ export class VideoService {
   static getDownloadUrl(request: DownloadRequest): string {
     const params = new URLSearchParams({ url: request.url });
     if (request.formatId) params.set("formatId", request.formatId);
+    if (request.audioFormatId) params.set("audioFormatId", request.audioFormatId);
     if (request.format) params.set("format", request.format);
     if (request.quality) params.set("quality", request.quality);
     if (request.container) params.set("container", request.container);
